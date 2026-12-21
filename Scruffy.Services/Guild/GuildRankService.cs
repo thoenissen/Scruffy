@@ -10,6 +10,7 @@ using Scruffy.Data.Entity.Repositories.GuildWars2.Account;
 using Scruffy.Data.Entity.Repositories.GuildWars2.Guild;
 using Scruffy.Data.Enumerations.General;
 using Scruffy.Data.Json.GuildWars2.Guild;
+using Scruffy.Data.Services.Guild;
 using Scruffy.Services.Core;
 using Scruffy.Services.Core.Localization;
 using Scruffy.Services.WebApi;
@@ -143,108 +144,96 @@ public class GuildRankService : LocatedServiceBase
                                        obj.Rank = rankName;
                                    });
 
-            if (isChanged)
+            if (isChanged == false)
             {
-                var guildMemberQuery = dbFactory.GetRepository<GuildWarsGuildHistoricMemberRepository>()
-                                                .GetQuery()
-                                                .Select(obj => obj);
+                return true;
+            }
 
-                var guildWarsAccountQuery = dbFactory.GetRepository<GuildWarsAccountRepository>()
-                                                     .GetQuery()
-                                                     .Select(obj => obj);
+            var guildMemberQuery = dbFactory.GetRepository<GuildWarsGuildHistoricMemberRepository>()
+                                            .GetQuery()
+                                            .Select(obj => obj);
 
-                var guildRankQuery = dbFactory.GetRepository<GuildRankRepository>()
-                                              .GetQuery()
-                                              .Select(obj => obj);
+            var guildWarsAccountQuery = dbFactory.GetRepository<GuildWarsAccountRepository>()
+                                                 .GetQuery()
+                                                 .Select(obj => obj);
 
-                var discordAccountQuery = dbFactory.GetRepository<DiscordAccountRepository>()
-                                                   .GetQuery()
-                                                   .Select(obj => obj);
+            var guildRankQuery = dbFactory.GetRepository<GuildRankRepository>()
+                                          .GetQuery()
+                                          .Select(obj => obj);
 
-                var guild = dbFactory.GetRepository<GuildRepository>()
-                                     .GetQuery()
-                                     .Where(obj => obj.Id == guildId)
-                                     .Select(obj => new
-                                                    {
-                                                        obj.Id,
-                                                        obj.DiscordServerId,
-                                                        Roles = guildRankQuery.Where(obj2 => obj2.GuildId == obj.Id)
-                                                                              .Select(obj2 => obj2.DiscordRoleId)
-                                                                              .ToList()
-                                                    })
-                                     .FirstOrDefault();
+            var discordAccountQuery = dbFactory.GetRepository<DiscordAccountRepository>()
+                                               .GetQuery()
+                                               .Select(obj => obj);
 
-                if (guild != null)
-                {
-                    var discordServer = _discordClient.GetGuild(guild.DiscordServerId);
+            var guild = dbFactory.GetRepository<GuildRepository>()
+                                 .GetQuery()
+                                 .Where(obj => obj.Id == guildId)
+                                 .Select(obj => new
+                                                {
+                                                    obj.Id,
+                                                    obj.DiscordServerId,
+                                                    Roles = guildRankQuery.Where(obj2 => obj2.GuildId == obj.Id)
+                                                                          .Select(obj2 => obj2.DiscordRoleId)
+                                                                          .ToList()
+                                                })
+                                 .FirstOrDefault();
 
-                    var users = guildWarsAccountQuery.Where(obj => obj.Name == accountName)
-                                                     .Join(guildWarsAccountQuery,
-                                                           obj => obj.UserId,
-                                                           obj => obj.UserId,
-                                                           (obj1, obj2) => new
-                                                                           {
-                                                                               obj2.UserId,
-                                                                               obj2.Name
-                                                                           })
-                                                     .Join(guildMemberQuery.Where(obj => guildMemberQuery.Any(obj2 => obj2.GuildId == obj.GuildId
-                                                                                                                      && obj2.Date > obj.Date) == false),
-                                                           obj => obj.Name,
-                                                           obj => obj.Name,
-                                                           (obj1, obj2) => new
-                                                                           {
-                                                                               obj1.UserId,
-                                                                               obj2.Rank
-                                                                           })
-                                                     .Join(guildRankQuery.Where(obj => obj.GuildId == guild.Id),
-                                                           obj => obj.Rank,
-                                                           obj => obj.InGameName,
-                                                           (obj1, obj2) => new
-                                                                           {
-                                                                               obj1.UserId,
-                                                                               obj2.Order
-                                                                           })
-                                                     .GroupBy(obj => obj.UserId)
-                                                     .Select(obj => new
-                                                                    {
-                                                                        UserId = obj.Key,
-                                                                        Order = obj.Min(obj2 => obj2.Order)
-                                                                    })
-                                                     .Join(discordAccountQuery,
-                                                           obj => obj.UserId,
-                                                           obj => obj.UserId,
-                                                           (obj1, obj2) => new
-                                                                           {
-                                                                               DiscordUserId = obj2.Id,
-                                                                               DiscordRoleId = guildRankQuery.Where(obj => obj.GuildId == guild.Id
-                                                                                                                           && obj.Order == obj1.Order)
-                                                                                                             .Select(obj => obj.DiscordRoleId)
-                                                                                                             .FirstOrDefault()
-                                                                           })
-                                                     .Distinct()
-                                                     .ToList();
+            if (guild == null)
+            {
+                return true;
+            }
 
-                    foreach (var user in users)
-                    {
-                        var member = discordServer.GetUser(user.DiscordUserId);
+            var discordServer = _discordClient.GetGuild(guild.DiscordServerId);
 
-                        foreach (var role in member.Roles.ToList())
-                        {
-                            if (user.DiscordRoleId != role.Id
-                                && guild.Roles.Contains(role.Id))
-                            {
-                                await member.RemoveRoleAsync(role)
-                                            .ConfigureAwait(false);
-                            }
-                        }
+            var users = guildWarsAccountQuery.Where(obj => obj.Name == accountName)
+                                             .Join(guildWarsAccountQuery,
+                                                   obj => obj.UserId,
+                                                   obj => obj.UserId,
+                                                   (obj1, obj2) => new
+                                                                   {
+                                                                       obj2.UserId,
+                                                                       obj2.Name
+                                                                   })
+                                             .Join(guildMemberQuery.Where(obj => guildMemberQuery.Any(obj2 => obj2.GuildId == obj.GuildId
+                                                                                                              && obj2.Date > obj.Date) == false),
+                                                   obj => obj.Name,
+                                                   obj => obj.Name,
+                                                   (obj1, obj2) => new
+                                                                   {
+                                                                       obj1.UserId,
+                                                                       obj2.Rank
+                                                                   })
+                                             .Join(guildRankQuery.Where(obj => obj.GuildId == guild.Id),
+                                                   obj => obj.Rank,
+                                                   obj => obj.InGameName,
+                                                   (obj1, obj2) => new
+                                                                   {
+                                                                       obj1.UserId,
+                                                                       obj2.Order
+                                                                   })
+                                             .GroupBy(obj => obj.UserId)
+                                             .Select(obj => new
+                                                            {
+                                                                UserId = obj.Key,
+                                                                Order = obj.Min(obj2 => obj2.Order)
+                                                            })
+                                             .Join(discordAccountQuery,
+                                                   obj => obj.UserId,
+                                                   obj => obj.UserId,
+                                                   (obj1, obj2) => new
+                                                                   {
+                                                                       DiscordUserId = obj2.Id,
+                                                                       DiscordRoleId = guildRankQuery.Where(obj => obj.GuildId == guild.Id
+                                                                                                                   && obj.Order == obj1.Order)
+                                                                                                     .Select(obj => obj.DiscordRoleId)
+                                                                                                     .FirstOrDefault()
+                                                                   })
+                                             .Distinct()
+                                             .ToList();
 
-                        if (member.Roles.Any(obj => obj.Id == user.DiscordRoleId) == false)
-                        {
-                            await member.AddRoleAsync(discordServer.GetRole(user.DiscordRoleId))
-                                        .ConfigureAwait(false);
-                        }
-                    }
-                }
+            foreach (var user in users)
+            {
+                await RefreshMemberRoles(discordServer, user.DiscordUserId, user.DiscordRoleId, guild.Roles).ConfigureAwait(false);
             }
         }
 
@@ -337,29 +326,11 @@ public class GuildRankService : LocatedServiceBase
                 {
                     foreach (var member in members.Where(obj => obj.IsBot == false))
                     {
-                        var assignedRoleId = default(ulong?);
+                        ulong? assignedRoleId = users.TryGetValue(member.Id, out var discordRoleId)
+                                                    ? discordRoleId
+                                                    : null;
 
-                        if (users.TryGetValue(member.Id, out var discordRoleId))
-                        {
-                            assignedRoleId = discordRoleId;
-                        }
-
-                        foreach (var roleId in member.RoleIds)
-                        {
-                            if (assignedRoleId != roleId
-                                && guild.Roles.Contains(roleId))
-                            {
-                                await member.RemoveRoleAsync(roleId)
-                                            .ConfigureAwait(false);
-                            }
-                        }
-
-                        if (assignedRoleId != null
-                            && member.RoleIds.Any(obj => obj == assignedRoleId) == false)
-                        {
-                            await member.AddRoleAsync(discordServer.GetRole(assignedRoleId.Value))
-                                        .ConfigureAwait(false);
-                        }
+                        await RefreshMemberRoles(discordServer, member, assignedRoleId, guild.Roles).ConfigureAwait(false);
                     }
                 }
             }
@@ -409,40 +380,7 @@ public class GuildRankService : LocatedServiceBase
     /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
     public async Task<Embed> CheckCurrentAssignments(long guildId, bool isLiveDetermination)
     {
-        Dictionary<string, string> currentRanks;
-
-        if (isLiveDetermination)
-        {
-            var guild = _repositoryFactory.GetRepository<GuildRepository>()
-                                          .GetQuery()
-                                          .Where(obj => obj.Id == guildId)
-                                          .Select(obj => new
-                                                         {
-                                                             obj.GuildId,
-                                                             obj.ApiKey
-                                                         })
-                                          .First();
-
-            var connector = new GuildWars2ApiConnector(guild.ApiKey);
-
-            await using (connector.ConfigureAwait(false))
-            {
-                var members = await connector.GetGuildMembers(guild.GuildId)
-                                             .ConfigureAwait(false);
-
-                currentRanks = members.ToDictionary(obj => obj.Name, obj => obj.Rank);
-            }
-        }
-        else
-        {
-            var today = DateTime.Today;
-
-            currentRanks = _repositoryFactory.GetRepository<GuildWarsGuildHistoricMemberRepository>()
-                                             .GetQuery()
-                                             .Where(obj => obj.Date == today
-                                                           && obj.GuildId == guildId)
-                                             .ToDictionary(obj => obj.Name, obj => obj.Rank);
-        }
+        var currentRanks = await GetCurrentRanks(guildId, isLiveDetermination).ConfigureAwait(false);
 
         var guildWarsAccounts = _repositoryFactory.GetRepository<GuildWarsAccountRepository>()
                                                   .GetQuery()
@@ -464,61 +402,72 @@ public class GuildRankService : LocatedServiceBase
         var ranks = _repositoryFactory.GetRepository<GuildRankRepository>()
                                       .GetQuery()
                                       .Where(obj => obj.GuildId == guildId)
-                                      .Select(obj => new
+                                      .Select(obj => new GuildRankOrderData
                                                      {
-                                                         obj.InGameName,
-                                                         obj.Order
+                                                         InGameName = obj.InGameName,
+                                                         Order = obj.Order
                                                      });
 
-        var invalidRanks = new List<(string Rank, string Name, int Order)>();
+        var invalidRanks = GuildRankEvaluator.GetRequiredChanges(currentRanks, assignedRanks, ranks);
 
-        foreach (var currentRank in currentRanks)
+        return invalidRanks.Count > 0
+                   ? CreateRankChangesEmbed(invalidRanks)
+                   : null;
+    }
+
+    /// <summary>
+    /// Refresh the rank roles of a member
+    /// </summary>
+    /// <param name="discordServer">Discord server</param>
+    /// <param name="discordUserId">Discord id of the member</param>
+    /// <param name="assignedRoleId">Id of the role of the current rank</param>
+    /// <param name="rankRoles">Ids of the roles of all ranks</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private static async Task RefreshMemberRoles(SocketGuild discordServer, ulong discordUserId, ulong assignedRoleId, List<ulong> rankRoles)
+    {
+        var member = discordServer.GetUser(discordUserId);
+
+        foreach (var role in member.Roles.ToList())
         {
-            if (assignedRanks.TryGetValue(currentRank.Key, out var assignedRank))
+            if (GuildRankEvaluator.IsObsoleteRole(role.Id, assignedRoleId, rankRoles))
             {
-                if (currentRank.Value != assignedRank.InGameName)
-                {
-                    var rank = ranks.First(obj => obj.InGameName == assignedRank.InGameName);
-
-                    invalidRanks.Add((rank.InGameName, currentRank.Key, rank.Order));
-                }
-            }
-            else
-            {
-                var rank = ranks.OrderByDescending(obj => obj.Order)
-                                .First();
-
-                if (currentRank.Value != rank.InGameName)
-                {
-                    invalidRanks.Add((rank.InGameName, currentRank.Key, rank.Order));
-                }
+                await member.RemoveRoleAsync(role)
+                            .ConfigureAwait(false);
             }
         }
 
-        if (invalidRanks.Any())
+        if (member.Roles.Any(obj => obj.Id == assignedRoleId) == false)
         {
-            var embed = new EmbedBuilder().WithTitle(LocalizationGroup.GetText("RequiredRankChangesTitle", "Required rank changes"))
-                                          .WithDescription(LocalizationGroup.GetText("RequiredRankChangesDescription", "The following ranks have to be changed in game:"))
-                                          .WithColor(Color.Green)
-                                          .WithFooter("Scruffy", "https://cdn.discordapp.com/app-icons/838381119585648650/823930922cbe1e5a9fa8552ed4b2a392.png?size=64")
-                                          .WithTimestamp(DateTime.Now);
+            await member.AddRoleAsync(discordServer.GetRole(assignedRoleId))
+                        .ConfigureAwait(false);
+        }
+    }
 
-            foreach (var rank in invalidRanks.OrderBy(obj => obj.Order).GroupBy(obj => obj.Rank))
+    /// <summary>
+    /// Refresh the rank roles of a member
+    /// </summary>
+    /// <param name="discordServer">Discord server</param>
+    /// <param name="member">Member</param>
+    /// <param name="assignedRoleId">Id of the role of the current rank or <see langword="null"/> if the member has no rank</param>
+    /// <param name="rankRoles">Ids of the roles of all ranks</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private static async Task RefreshMemberRoles(SocketGuild discordServer, IGuildUser member, ulong? assignedRoleId, List<ulong> rankRoles)
+    {
+        foreach (var roleId in member.RoleIds)
+        {
+            if (GuildRankEvaluator.IsObsoleteRole(roleId, assignedRoleId, rankRoles))
             {
-                var stringBuilder = new StringBuilder();
-
-                foreach (var (_, name, _) in rank.OrderBy(obj => obj.Name))
-                {
-                    stringBuilder.AppendLine(name);
-                }
-
-                embed.AddField(rank.Key, stringBuilder.ToString());
+                await member.RemoveRoleAsync(roleId)
+                            .ConfigureAwait(false);
             }
-
-            return embed.Build();
         }
 
-        return null;
+        if (assignedRoleId != null
+            && member.RoleIds.Any(obj => obj == assignedRoleId) == false)
+        {
+            await member.AddRoleAsync(discordServer.GetRole(assignedRoleId.Value))
+                        .ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -1296,6 +1245,74 @@ public class GuildRankService : LocatedServiceBase
         {
             LoggingService.AddServiceLogEntry(LogEntryLevel.Error, nameof(GuildRankService), "Development points", null, dbFactory.LastError);
         }
+    }
+
+    /// <summary>
+    /// Get the current in game ranks of all members
+    /// </summary>
+    /// <param name="guildId">Id of the guild</param>
+    /// <param name="isLiveDetermination">Is live rank determination?</param>
+    /// <returns>Names of the ranks by account name</returns>
+    private async Task<Dictionary<string, string>> GetCurrentRanks(long guildId, bool isLiveDetermination)
+    {
+        if (isLiveDetermination == false)
+        {
+            var today = DateTime.Today;
+
+            return _repositoryFactory.GetRepository<GuildWarsGuildHistoricMemberRepository>()
+                                     .GetQuery()
+                                     .Where(obj => obj.Date == today
+                                                   && obj.GuildId == guildId)
+                                     .ToDictionary(obj => obj.Name, obj => obj.Rank);
+        }
+
+        var guild = _repositoryFactory.GetRepository<GuildRepository>()
+                                      .GetQuery()
+                                      .Where(obj => obj.Id == guildId)
+                                      .Select(obj => new
+                                                     {
+                                                         obj.GuildId,
+                                                         obj.ApiKey
+                                                     })
+                                      .First();
+
+        var connector = new GuildWars2ApiConnector(guild.ApiKey);
+
+        await using (connector.ConfigureAwait(false))
+        {
+            var members = await connector.GetGuildMembers(guild.GuildId)
+                                         .ConfigureAwait(false);
+
+            return members.ToDictionary(obj => obj.Name, obj => obj.Rank);
+        }
+    }
+
+    /// <summary>
+    /// Create the embed with the required rank changes
+    /// </summary>
+    /// <param name="requiredChanges">Required rank changes</param>
+    /// <returns>Embed</returns>
+    private Embed CreateRankChangesEmbed(List<(string Rank, string Name, int Order)> requiredChanges)
+    {
+        var embed = new EmbedBuilder().WithTitle(LocalizationGroup.GetText("RequiredRankChangesTitle", "Required rank changes"))
+                                      .WithDescription(LocalizationGroup.GetText("RequiredRankChangesDescription", "The following ranks have to be changed in game:"))
+                                      .WithColor(Color.Green)
+                                      .WithFooter("Scruffy", "https://cdn.discordapp.com/app-icons/838381119585648650/823930922cbe1e5a9fa8552ed4b2a392.png?size=64")
+                                      .WithTimestamp(DateTime.Now);
+
+        foreach (var rank in requiredChanges.OrderBy(obj => obj.Order).GroupBy(obj => obj.Rank))
+        {
+            var stringBuilder = new StringBuilder();
+
+            foreach (var (_, name, _) in rank.OrderBy(obj => obj.Name))
+            {
+                stringBuilder.AppendLine(name);
+            }
+
+            embed.AddField(rank.Key, stringBuilder.ToString());
+        }
+
+        return embed.Build();
     }
 
     #endregion // Methods
