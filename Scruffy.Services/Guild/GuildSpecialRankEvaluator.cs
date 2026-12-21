@@ -17,20 +17,15 @@ public static class GuildSpecialRankEvaluator
     /// <returns>Points of each matching role</returns>
     public static List<double> GetRolePoints(GuildSpecialRankPointsConfigurationData configuration, IReadOnlyCollection<ulong> roleIds)
     {
-        var points = new List<double>();
-
-        if (configuration.IgnoreRoles.Any(obj => roleIds.Any(obj2 => obj2 == obj)) == false)
+        if (IsIgnored(configuration.IgnoreRoles, roleIds))
         {
-            foreach (var role in configuration.Roles)
-            {
-                if (roleIds.Any(obj => obj == role.DiscordRoleId))
-                {
-                    points.Add(role.Points);
-                }
-            }
+            return [];
         }
 
-        return points;
+        return configuration.Roles
+                            .Where(obj => roleIds.Contains(obj.DiscordRoleId))
+                            .Select(obj => obj.Points)
+                            .ToList();
     }
 
     /// <summary>
@@ -42,24 +37,30 @@ public static class GuildSpecialRankEvaluator
     /// <returns><see langword="true"/> to grant the role, <see langword="false"/> to revoke it and <see langword="null"/> if there is nothing to do</returns>
     public static bool? IsRoleToBeGranted(GuildSpecialRankRoleConfigurationData configuration, ulong userId, IReadOnlyCollection<ulong> roleIds)
     {
-        if (configuration.IgnoreRoles.Any(obj => roleIds.Any(obj2 => obj2 == obj)) == false)
+        if (IsIgnored(configuration.IgnoreRoles, roleIds))
         {
-            var isRoleAssigned = roleIds.Any(obj => obj == configuration.DiscordRoleId);
-
-            if (isRoleAssigned)
-            {
-                if (configuration.Users.Any(obj => obj.Id == userId) == false)
-                {
-                    return false;
-                }
-            }
-            else if (configuration.Users.FirstOrDefault(obj => obj.Id == userId)?.IsGrantRole == true)
-            {
-                return true;
-            }
+            return null;
         }
 
-        return null;
+        var user = configuration.Users.FirstOrDefault(obj => obj.Id == userId);
+
+        if (roleIds.Contains(configuration.DiscordRoleId))
+        {
+            return user == null ? false : null;
+        }
+
+        return user?.IsGrantRole == true ? true : null;
+    }
+
+    /// <summary>
+    /// Check whether a user is excluded by a role
+    /// </summary>
+    /// <param name="ignoreRoles">Ids of the roles which exclude a user</param>
+    /// <param name="roleIds">Ids of the roles of the user</param>
+    /// <returns>Is the user excluded?</returns>
+    private static bool IsIgnored(IEnumerable<ulong> ignoreRoles, IReadOnlyCollection<ulong> roleIds)
+    {
+        return ignoreRoles.Any(obj => roleIds.Contains(obj));
     }
 
     #endregion // Methods
