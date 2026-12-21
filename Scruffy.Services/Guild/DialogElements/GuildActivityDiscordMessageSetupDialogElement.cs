@@ -81,6 +81,101 @@ public class GuildActivityDiscordMessageSetupDialogElement : DialogEmbedReaction
         return _roles;
     }
 
+    /// <summary>
+    /// Add a role
+    /// </summary>
+    /// <returns><see langword="true"/> to show the dialog again</returns>
+    private async Task<bool> AddRole()
+    {
+        var data = await DialogHandler.RunForm<GuildActivityDiscordMessageAddFormData>(CommandContext, false)
+                                      .ConfigureAwait(false);
+
+        SavePoints(data.RoleId, data.Points, nameof(GuildActivityDiscordMessageAddFormData));
+
+        return true;
+    }
+
+    /// <summary>
+    /// Edit a role
+    /// </summary>
+    /// <returns><see langword="true"/> to show the dialog again</returns>
+    private async Task<bool> EditRole()
+    {
+        var data = await DialogHandler.RunForm<GuildActivityDiscordMessageEditFormData>(CommandContext, false)
+                                      .ConfigureAwait(false);
+
+        SavePoints(data.RoleId, data.Points, nameof(GuildActivityDiscordMessageEditFormData));
+
+        return true;
+    }
+
+    /// <summary>
+    /// Remove a role
+    /// </summary>
+    /// <returns><see langword="true"/> to show the dialog again</returns>
+    private async Task<bool> RemoveRole()
+    {
+        var roleId = await RunSubElement<GuildActivityDiscordMessageRemoveDialogElement, ulong>().ConfigureAwait(false);
+
+        using (var dbFactory = RepositoryFactory.CreateInstance())
+        {
+            if (dbFactory.GetRepository<GuildDiscordActivityPointsAssignmentRepository>()
+                         .Remove(obj => obj.Guild.DiscordServerId == CommandContext.Guild.Id
+                                        && obj.Type == DiscordActivityPointsType.Message
+                                        && obj.RoleId == roleId)
+                == false)
+            {
+                LoggingService.AddInteractionLogEntry(LogEntryLevel.Error,
+                                                      CommandContext.CustomId,
+                                                      nameof(GuildActivityDiscordMessagePointsDialogElement),
+                                                      null,
+                                                      dbFactory.LastError);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Save the points of a role
+    /// </summary>
+    /// <param name="roleId">Id of the role</param>
+    /// <param name="points">Points</param>
+    /// <param name="formName">Name of the form in which the points were entered</param>
+    private void SavePoints(ulong roleId, double points, string formName)
+    {
+        using (var dbFactory = RepositoryFactory.CreateInstance())
+        {
+            if (dbFactory.GetRepository<GuildDiscordActivityPointsAssignmentRepository>()
+                         .AddOrRefresh(obj => obj.Guild.DiscordServerId == CommandContext.Guild.Id
+                                              && obj.Type == DiscordActivityPointsType.Message
+                                              && obj.RoleId == roleId,
+                                       obj =>
+                                       {
+                                           if (obj.GuildId == default)
+                                           {
+                                               obj.GuildId = dbFactory.GetRepository<GuildRepository>()
+                                                                      .GetQuery()
+                                                                      .Where(obj2 => obj2.DiscordServerId == CommandContext.Guild.Id)
+                                                                      .Select(obj2 => obj2.Id)
+                                                                      .First();
+                                               obj.Type = DiscordActivityPointsType.Message;
+                                               obj.RoleId = roleId;
+                                           }
+
+                                           obj.Points = points;
+                                       })
+                == false)
+            {
+                LoggingService.AddInteractionLogEntry(LogEntryLevel.Error,
+                                                      CommandContext.CustomId,
+                                                      formName,
+                                                      null,
+                                                      dbFactory.LastError);
+            }
+        }
+    }
+
     #endregion // Methods
 
     #region DialogEmbedReactionElementBase
@@ -122,44 +217,7 @@ public class GuildActivityDiscordMessageSetupDialogElement : DialogEmbedReaction
                              {
                                  Emote = DiscordEmoteService.GetAddEmote(CommandContext.Client),
                                  CommandText = LocalizationGroup.GetFormattedText("AddCommand", "{0} Add role", DiscordEmoteService.GetAddEmote(CommandContext.Client)),
-                                 Func = async () =>
-                                        {
-                                            var data = await DialogHandler.RunForm<GuildActivityDiscordMessageAddFormData>(CommandContext, false)
-                                                                          .ConfigureAwait(false);
-
-                                            using (var dbFactory = RepositoryFactory.CreateInstance())
-                                            {
-                                                if (dbFactory.GetRepository<GuildDiscordActivityPointsAssignmentRepository>()
-                                                             .AddOrRefresh(obj => obj.Guild.DiscordServerId == CommandContext.Guild.Id
-                                                                                  && obj.Type == DiscordActivityPointsType.Message
-                                                                                  && obj.RoleId == data.RoleId,
-                                                                           obj =>
-                                                                           {
-                                                                               if (obj.GuildId == default)
-                                                                               {
-                                                                                   obj.GuildId = dbFactory.GetRepository<GuildRepository>()
-                                                                                                          .GetQuery()
-                                                                                                          .Where(obj2 => obj2.DiscordServerId == CommandContext.Guild.Id)
-                                                                                                          .Select(obj2 => obj2.Id)
-                                                                                                          .First();
-                                                                                   obj.Type = DiscordActivityPointsType.Message;
-                                                                                   obj.RoleId = data.RoleId;
-                                                                               }
-
-                                                                               obj.Points = data.Points;
-                                                                           })
-                                                    == false)
-                                                {
-                                                    LoggingService.AddInteractionLogEntry(LogEntryLevel.Error,
-                                                                                          CommandContext.CustomId,
-                                                                                          nameof(GuildActivityDiscordMessageAddFormData),
-                                                                                          null,
-                                                                                          dbFactory.LastError);
-                                                }
-                                            }
-
-                                            return true;
-                                        }
+                                 Func = AddRole
                              }
                          ];
 
@@ -169,70 +227,14 @@ public class GuildActivityDiscordMessageSetupDialogElement : DialogEmbedReaction
                                {
                                    Emote = DiscordEmoteService.GetEditEmote(CommandContext.Client),
                                    CommandText = LocalizationGroup.GetFormattedText("EditCommand", "{0} Edit role", DiscordEmoteService.GetEditEmote(CommandContext.Client)),
-                                   Func = async () =>
-                                          {
-                                              var data = await DialogHandler.RunForm<GuildActivityDiscordMessageEditFormData>(CommandContext, false)
-                                                                            .ConfigureAwait(false);
-
-                                              using (var dbFactory = RepositoryFactory.CreateInstance())
-                                              {
-                                                  if (dbFactory.GetRepository<GuildDiscordActivityPointsAssignmentRepository>()
-                                                               .AddOrRefresh(obj => obj.Guild.DiscordServerId == CommandContext.Guild.Id
-                                                                                    && obj.Type == DiscordActivityPointsType.Message
-                                                                                    && obj.RoleId == data.RoleId,
-                                                                             obj =>
-                                                                             {
-                                                                                 if (obj.GuildId == default)
-                                                                                 {
-                                                                                     obj.GuildId = dbFactory.GetRepository<GuildRepository>()
-                                                                                                            .GetQuery()
-                                                                                                            .Where(obj2 => obj2.DiscordServerId == CommandContext.Guild.Id)
-                                                                                                            .Select(obj2 => obj2.Id)
-                                                                                                            .First();
-                                                                                     obj.Type = DiscordActivityPointsType.Message;
-                                                                                     obj.RoleId = data.RoleId;
-                                                                                 }
-
-                                                                                 obj.Points = data.Points;
-                                                                             })
-                                                      == false)
-                                                  {
-                                                      LoggingService.AddInteractionLogEntry(LogEntryLevel.Error,
-                                                                                            CommandContext.CustomId,
-                                                                                            nameof(GuildActivityDiscordMessageEditFormData),
-                                                                                            null,
-                                                                                            dbFactory.LastError);
-                                                  }
-                                              }
-
-                                              return true;
-                                          }
+                                   Func = EditRole
                                });
 
                 _reactions.Add(new ReactionData<bool>
                                {
                                    Emote = DiscordEmoteService.GetTrashCanEmote(CommandContext.Client),
                                    CommandText = LocalizationGroup.GetFormattedText("DeleteCommand", "{0} Delete role", DiscordEmoteService.GetTrashCanEmote(CommandContext.Client)),
-                                   Func = async () =>
-                                          {
-                                              var roleId = await RunSubElement<GuildActivityDiscordMessageRemoveDialogElement, ulong>().ConfigureAwait(false);
-
-                                              using (var dbFactory = RepositoryFactory.CreateInstance())
-                                              {
-                                                  if (dbFactory.GetRepository<GuildDiscordActivityPointsAssignmentRepository>()
-                                                               .Remove(obj => obj.Guild.DiscordServerId == CommandContext.Guild.Id && obj.Type == DiscordActivityPointsType.Message && obj.RoleId == roleId)
-                                                      == false)
-                                                  {
-                                                      LoggingService.AddInteractionLogEntry(LogEntryLevel.Error,
-                                                                                            CommandContext.CustomId,
-                                                                                            nameof(GuildActivityDiscordMessagePointsDialogElement),
-                                                                                            null,
-                                                                                            dbFactory.LastError);
-                                                  }
-                                              }
-
-                                              return true;
-                                          }
+                                   Func = RemoveRole
                                });
             }
 
