@@ -33,7 +33,9 @@ public class GuildRankNotificationEntity
     /// </summary>
     public ulong RoleId { get; set; }
 
-    #region Methods
+    #endregion // Properties
+
+    #region Navigation properties
 
     /// <summary>
     /// Guild
@@ -47,7 +49,5 @@ public class GuildRankNotificationEntity
     [ForeignKey(nameof(UserId))]
     public virtual UserEntity User { get; set; }
 
-    #endregion // Methods
-
-    #endregion // Properties
+    #endregion // Navigation properties
 }
