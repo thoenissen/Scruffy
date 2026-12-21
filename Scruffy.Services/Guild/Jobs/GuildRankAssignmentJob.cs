@@ -42,7 +42,7 @@ public class GuildRankAssignmentJob : LocatedAsyncJob
     /// </summary>
     /// <param name="ranks">Ranks</param>
     /// <returns>Ids of the ranks</returns>
-    private static IEnumerable<int> GetRankIdsByOrder(List<GuildRankQuotaData> ranks)
+    private static IEnumerable<int> GetRankIdsByOrder(List<GuildRankDistributionData> ranks)
     {
         return ranks.OrderByDescending(obj => obj.Order)
                     .Select(obj => obj.Id);
@@ -54,7 +54,7 @@ public class GuildRankAssignmentJob : LocatedAsyncJob
     /// <param name="user">User</param>
     /// <param name="earnedRank">Rank which the user has earned</param>
     /// <returns>Has the rank to be changed?</returns>
-    private static bool IsRankChangeDue(GuildRankCandidateData user, GuildRankAssignmentData earnedRank)
+    private static bool IsRankChangeDue(GuildRankAssignmentUserData user, GuildRankAssignmentData earnedRank)
     {
         return user.CurrentRankId != earnedRank.RankId
                && (user.CurrentRankAssignment == null
@@ -68,7 +68,7 @@ public class GuildRankAssignmentJob : LocatedAsyncJob
     /// <param name="limit">Date of the first points which are considered</param>
     /// <param name="today">Current date</param>
     /// <returns>Users in descending order of their points</returns>
-    private List<GuildRankCandidateData> GetCandidates(long guildId, DateTime limit, DateTime today)
+    private List<GuildRankAssignmentUserData> GetUsers(long guildId, DateTime limit, DateTime today)
     {
         var userConfigurations = _repositoryFactory.GetRepository<GuildUserConfigurationRepository>()
                                                    .GetQuery()
@@ -99,7 +99,7 @@ public class GuildRankAssignmentJob : LocatedAsyncJob
                                                                                  && obj2.GuildId == guildId
                                                                                  && obj2.IsFixedRank) == false)
                                  .GroupBy(obj => obj.UserId)
-                                 .Select(obj => new GuildRankCandidateData
+                                 .Select(obj => new GuildRankAssignmentUserData
                                                 {
                                                     UserId = obj.Key,
                                                     Points = obj.Sum(obj2 => obj2.Points),
@@ -121,12 +121,12 @@ public class GuildRankAssignmentJob : LocatedAsyncJob
     /// </summary>
     /// <param name="guildId">Id of the guild</param>
     /// <returns>Ranks, beginning with the highest order</returns>
-    private List<GuildRankQuotaData> GetRanks(long guildId)
+    private List<GuildRankDistributionData> GetRanks(long guildId)
     {
         return _repositoryFactory.GetRepository<GuildRankRepository>()
                                  .GetQuery()
                                  .Where(obj => obj.GuildId == guildId)
-                                 .Select(obj => new GuildRankQuotaData
+                                 .Select(obj => new GuildRankDistributionData
                                                 {
                                                     Id = obj.Id,
                                                     Order = obj.Order,
@@ -143,7 +143,7 @@ public class GuildRankAssignmentJob : LocatedAsyncJob
     /// <param name="users">Users in descending order of their points</param>
     /// <param name="ranks">Ranks, beginning with the highest order</param>
     /// <param name="inactivityLimit">Users without a login since this date are inactive</param>
-    private void AssignEarnedRanks(long guildId, List<GuildRankCandidateData> users, List<GuildRankQuotaData> ranks, DateTime inactivityLimit)
+    private void AssignRanks(long guildId, List<GuildRankAssignmentUserData> users, List<GuildRankDistributionData> ranks, DateTime inactivityLimit)
     {
         var distribution = new GuildRankDistribution(ranks, users.Count);
         var inactiveRankId = GetRankIdsByOrder(ranks).FirstOrDefault();
@@ -285,7 +285,7 @@ public class GuildRankAssignmentJob : LocatedAsyncJob
     /// <param name="ranks">Ranks, beginning with the highest order</param>
     /// <param name="today">Current date</param>
     /// <param name="inactivityLimit">Users without a login since this date are inactive</param>
-    private void AssignInactiveRank(long guildId, List<GuildRankQuotaData> ranks, DateTime today, DateTime inactivityLimit)
+    private void AssignInactiveUsers(long guildId, List<GuildRankDistributionData> ranks, DateTime today, DateTime inactivityLimit)
     {
         var inactiveRankId = GetRankIdsByOrder(ranks).FirstOrDefault();
         var lastRankId = GetRankIdsByOrder(ranks).Skip(1)
@@ -343,11 +343,11 @@ public class GuildRankAssignmentJob : LocatedAsyncJob
                                                   .ToList())
         {
             var inactivityLimit = DateTime.Today.AddMonths(-1);
-            var users = GetCandidates(guildId, limit, today);
+            var users = GetUsers(guildId, limit, today);
             var ranks = GetRanks(guildId);
 
-            AssignEarnedRanks(guildId, users, ranks, inactivityLimit);
-            AssignInactiveRank(guildId, ranks, today, inactivityLimit);
+            AssignRanks(guildId, users, ranks, inactivityLimit);
+            AssignInactiveUsers(guildId, ranks, today, inactivityLimit);
             RemoveFormerMembers(today);
         }
 

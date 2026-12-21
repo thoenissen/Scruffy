@@ -1,24 +1,24 @@
 namespace Scruffy.Data.Services.Guild;
 
 /// <summary>
-/// Share of the guild members which a rank is intended for
+/// Share of a rank in the distribution of the guild members
 /// </summary>
-public class GuildRankQuotaData
+public class GuildRankDistributionData
 {
     #region Properties
 
     /// <summary>
-    /// Id of the rank
+    /// Id
     /// </summary>
     public int Id { get; set; }
 
     /// <summary>
-    /// Order of the rank
+    /// Order
     /// </summary>
     public int Order { get; set; }
 
     /// <summary>
-    /// Share of the members
+    /// Percentage of the guild members
     /// </summary>
     public double Percentage { get; set; }
 

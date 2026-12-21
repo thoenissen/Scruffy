@@ -85,7 +85,7 @@ public class RaidMessageBuilder : LocatedServiceBase
             }
 
             var builder = await CreateEmbed(appointment).ConfigureAwait(false);
-            var componentsBuilder = CreateComponents(configurationId, appointment);
+            var componentsBuilder = BuildComponents(configurationId, appointment);
 
             await userMessage.ModifyAsync(obj =>
                                           {
@@ -103,7 +103,7 @@ public class RaidMessageBuilder : LocatedServiceBase
     /// <param name="dbFactory">Repository factory</param>
     /// <param name="configurationId">Id of the configuration</param>
     /// <returns>Appointment or <see langword="null"/> if there is none</returns>
-    private static RaidMessageAppointmentData GetAppointment(RepositoryFactory dbFactory, long configurationId)
+    private static RaidAppointmentMessageData GetAppointment(RepositoryFactory dbFactory, long configurationId)
     {
         var currentRaidPoints = dbFactory.GetRepository<RaidCurrentUserPointsRepository>()
                                          .GetQuery()
@@ -114,7 +114,7 @@ public class RaidMessageBuilder : LocatedServiceBase
                         .Where(obj => obj.ConfigurationId == configurationId
                                       && obj.IsCommitted == false)
                         .OrderByDescending(obj => obj.TimeStamp)
-                        .Select(obj => new RaidMessageAppointmentData
+                        .Select(obj => new RaidAppointmentMessageData
                                        {
                                            TimeStamp = obj.TimeStamp,
                                            Deadline = obj.Deadline,
@@ -128,9 +128,9 @@ public class RaidMessageBuilder : LocatedServiceBase
 
                                            ExperienceLevels = obj.RaidDayTemplate
                                                                  .RaidExperienceAssignments
-                                                                 .Select(obj2 => new RaidMessageExperienceLevelData
+                                                                 .Select(obj2 => new RaidAppointmentMessageExperienceLevel
                                                                                  {
-                                                                                     RaidExperienceLevelId = obj2.RaidExperienceLevel.Id,
+                                                                                     Id = obj2.RaidExperienceLevel.Id,
                                                                                      DiscordEmoji = obj2.RaidExperienceLevel.DiscordEmoji,
                                                                                      Description = obj2.RaidExperienceLevel.Description,
                                                                                      Rank = obj2.RaidExperienceLevel.Rank,
@@ -139,12 +139,12 @@ public class RaidMessageBuilder : LocatedServiceBase
                                                                  .ToList(),
 
                                            Registrations = obj.RaidRegistrations
-                                                              .Select(obj3 => new RaidMessageRegistrationData
+                                                              .Select(obj3 => new RaidAppointmentRegistrationData
                                                                               {
-                                                                                  UserId = obj3.User
-                                                                                               .DiscordAccounts
-                                                                                               .Select(obj4 => obj4.Id)
-                                                                                               .FirstOrDefault(),
+                                                                                  DiscordAccountId = obj3.User
+                                                                                                         .DiscordAccounts
+                                                                                                         .Select(obj4 => obj4.Id)
+                                                                                                         .FirstOrDefault(),
                                                                                   Points = currentRaidPoints.Where(obj4 => obj4.UserId == obj3.UserId)
                                                                                                             .Select(obj4 => obj4.Points)
                                                                                                             .FirstOrDefault(),
@@ -166,7 +166,7 @@ public class RaidMessageBuilder : LocatedServiceBase
     /// </summary>
     /// <param name="appointment">Appointment</param>
     /// <returns>Embed builder</returns>
-    private async Task<EmbedBuilder> CreateEmbed(RaidMessageAppointmentData appointment)
+    private async Task<EmbedBuilder> CreateEmbed(RaidAppointmentMessageData appointment)
     {
         var builder = new EmbedBuilder();
 
@@ -195,10 +195,10 @@ public class RaidMessageBuilder : LocatedServiceBase
     /// <param name="appointment">Appointment</param>
     /// <param name="slot">Experience level</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
-    private async Task AddSlotFields(EmbedBuilder builder, RaidMessageAppointmentData appointment, RaidMessageExperienceLevelData slot)
+    private async Task AddSlotFields(EmbedBuilder builder, RaidAppointmentMessageData appointment, RaidAppointmentMessageExperienceLevel slot)
     {
         var registrations = appointment.Registrations
-                                       .Where(obj => obj.LineupExperienceLevelId == slot.RaidExperienceLevelId)
+                                       .Where(obj => obj.LineupExperienceLevelId == slot.Id)
                                        .OrderByDescending(obj => obj.Points)
                                        .ToList();
 
@@ -206,7 +206,7 @@ public class RaidMessageBuilder : LocatedServiceBase
 
         foreach (var registration in registrations)
         {
-            var discordUser = await _client.GetUserAsync(registration.UserId)
+            var discordUser = await _client.GetUserAsync(registration.DiscordAccountId)
                                            .ConfigureAwait(false);
 
             var line = $" > {GetRoleEmotes(registration)} {discordUser.Mention}";
@@ -229,7 +229,7 @@ public class RaidMessageBuilder : LocatedServiceBase
     /// <param name="builder">Embed builder</param>
     /// <param name="appointment">Appointment</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
-    private async Task AddSubstitutesBenchFields(EmbedBuilder builder, RaidMessageAppointmentData appointment)
+    private async Task AddSubstitutesBenchFields(EmbedBuilder builder, RaidAppointmentMessageData appointment)
     {
         var fieldWriter = new EmbedFieldWriter(builder, LocalizationGroup.GetText("SubstitutesBench", "Substitutes bench"));
 
@@ -238,7 +238,7 @@ public class RaidMessageBuilder : LocatedServiceBase
                                                 .OrderByDescending(obj => obj.RegistrationTimeStamp < appointment.Deadline ? obj.Points : 0D)
                                                 .ThenBy(obj => obj.RegistrationTimeStamp))
         {
-            var discordUser = await _client.GetUserAsync(registration.UserId)
+            var discordUser = await _client.GetUserAsync(registration.DiscordAccountId)
                                            .ConfigureAwait(false);
 
             var experienceLevelEmote = registration.ExperienceLevelDiscordEmote != null
@@ -256,7 +256,7 @@ public class RaidMessageBuilder : LocatedServiceBase
     /// </summary>
     /// <param name="registration">Registration</param>
     /// <returns>Emotes of the roles or a question mark if there are none</returns>
-    private string GetRoleEmotes(RaidMessageRegistrationData registration)
+    private string GetRoleEmotes(RaidAppointmentRegistrationData registration)
     {
         return registration.Roles?.Count > 0
                    ? string.Join(", ", registration.Roles.Select(obj => _raidRolesService.GetDescriptionAsEmoji(obj)))
@@ -269,7 +269,7 @@ public class RaidMessageBuilder : LocatedServiceBase
     /// <param name="configurationId">Id of the configuration</param>
     /// <param name="appointment">Appointment</param>
     /// <returns>Component builder</returns>
-    private ComponentBuilder CreateComponents(long configurationId, RaidMessageAppointmentData appointment)
+    private ComponentBuilder BuildComponents(long configurationId, RaidAppointmentMessageData appointment)
     {
         var componentsBuilder = new ComponentBuilder();
 

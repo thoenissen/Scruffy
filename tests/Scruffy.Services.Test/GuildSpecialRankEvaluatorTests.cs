@@ -3,7 +3,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Scruffy.Data.Services.Guild;
 using Scruffy.Services.Guild;
 
-namespace Scruffy.Services.Test.Guild;
+namespace Scruffy.Services.Test;
 
 /// <summary>
 /// Tests for <see cref="GuildSpecialRankEvaluator"/>

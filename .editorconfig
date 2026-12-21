@@ -381,3 +381,7 @@ dotnet_naming_style.s_camelcase.capitalization = camel_case
 # Explicit rules
 [*.{cs,vb}]
 dotnet_diagnostic.IDE0305.severity = none
+
+# Existing migrations must not be edited
+[Scruffy.Data/Entity/Migrations/**.cs]
+dotnet_diagnostic.RH2008.severity = none

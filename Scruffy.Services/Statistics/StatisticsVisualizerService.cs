@@ -69,92 +69,11 @@ public class StatisticsVisualizerService : LocatedServiceBase
 
             embedBuilder.WithDescription(stringBuilder.ToString());
 
-            stringBuilder = new StringBuilder();
-            stringBuilder.Append(LocalizationGroup.GetText("MeOverviewJoined", "Joined:"));
-            stringBuilder.Append(' ');
-            stringBuilder.Append(Format.Code(commandContext.Member.JoinedAt?.LocalDateTime.ToString("g")));
-            stringBuilder.Append(Environment.NewLine);
+            AddUserInfoField(embedBuilder, commandContext);
 
-            stringBuilder.Append(LocalizationGroup.GetText("MeOverviewCreated", "Created:"));
-            stringBuilder.Append(' ');
-            stringBuilder.Append(Format.Code(commandContext.User.CreatedAt.LocalDateTime.ToString("g")));
-            stringBuilder.Append(Environment.NewLine);
+            await AddMostActiveChannelField(embedBuilder, commandContext, dbFactory).ConfigureAwait(false);
 
-            stringBuilder.Append(LocalizationGroup.GetText("MeOverviewUserId", "User ID:"));
-            stringBuilder.Append(' ');
-            stringBuilder.Append(Format.Code(commandContext.User.Id.ToString()));
-            stringBuilder.Append(Environment.NewLine);
-
-            embedBuilder.AddField(LocalizationGroup.GetText("MeOverviewUserInfo", "User Info"), stringBuilder.ToString());
-
-            stringBuilder = new StringBuilder();
-
-            var mostActive = dbFactory.GetRepository<DiscordMessageRepository>()
-                                      .GetQuery()
-                                      .Where(obj => obj.DiscordServerId == commandContext.Guild.Id
-                                                    && obj.DiscordAccountId == commandContext.User.Id)
-                                      .GroupBy(obj => obj.DiscordChannelId)
-                                      .Select(obj => new
-                                                     {
-                                                         Channeld = obj.Key,
-                                                         Count = obj.Count()
-                                                     })
-                                      .OrderByDescending(obj => obj.Count)
-                                      .FirstOrDefault();
-
-            if (mostActive != null)
-            {
-                var channel = await commandContext.Guild
-                                                  .GetChannelAsync(mostActive.Channeld)
-                                                  .ConfigureAwait(false);
-
-                if (channel is ITextChannel textChannel)
-                {
-                    stringBuilder.Append(LocalizationGroup.GetText("MeOverviewMessage", "Message:"));
-                    stringBuilder.Append(' ');
-                    stringBuilder.Append(textChannel.Mention);
-                    stringBuilder.Append(' ');
-                    stringBuilder.Append(Format.Code($"{mostActive.Count} {LocalizationGroup.GetText("MeOverviewMessages", "messages")}"));
-                }
-            }
-
-            stringBuilder.Append('\u200b');
-
-            embedBuilder.AddField(LocalizationGroup.GetText("MeOverviewMostActive", "Most Active Channel"), stringBuilder.ToString());
-
-            stringBuilder = new StringBuilder();
-
-            stringBuilder.Append(LocalizationGroup.GetText("MeOverview60Days", "60 Days:"));
-            stringBuilder.Append(' ');
-
-            var limit = now.AddDays(-60);
-
-            stringBuilder.Append(Format.Code($"{dbFactory.GetRepository<DiscordMessageRepository>()
-                                                         .GetQuery()
-                                                         .Count(obj => obj.DiscordServerId == commandContext.Guild.Id
-                                                                       && obj.DiscordAccountId == commandContext.User.Id
-                                                                       && obj.TimeStamp > limit)} {LocalizationGroup.GetText("MeOverviewMessages", "messages")}"));
-            stringBuilder.Append(Environment.NewLine);
-            stringBuilder.Append(LocalizationGroup.GetText("MeOverview7Days", "7 Days:"));
-            stringBuilder.Append(' ');
-            limit = now.AddDays(-7);
-            stringBuilder.Append(Format.Code($"{dbFactory.GetRepository<DiscordMessageRepository>()
-                                                         .GetQuery()
-                                                         .Count(obj => obj.DiscordServerId == commandContext.Guild.Id
-                                                                       && obj.DiscordAccountId == commandContext.User.Id
-                                                                       && obj.TimeStamp > limit)} {LocalizationGroup.GetText("MeOverviewMessages", "messages")}"));
-            stringBuilder.Append(Environment.NewLine);
-            stringBuilder.Append(LocalizationGroup.GetText("MeOverview24Hours", "24 Hours:"));
-            stringBuilder.Append(' ');
-            limit = now.AddDays(-1);
-            stringBuilder.Append(Format.Code($"{dbFactory.GetRepository<DiscordMessageRepository>()
-                                                         .GetQuery()
-                                                         .Count(obj => obj.DiscordServerId == commandContext.Guild.Id
-                                                                       && obj.DiscordAccountId == commandContext.User.Id
-                                                                       && obj.TimeStamp > limit)} {LocalizationGroup.GetText("MeOverviewMessages", "messages")}"));
-            stringBuilder.Append(Environment.NewLine);
-
-            embedBuilder.AddField(LocalizationGroup.GetText("MeOverviewMessagesField", "Messages"), stringBuilder.ToString());
+            AddMessagesField(embedBuilder, commandContext, dbFactory, now);
 
             var messageChannels = dbFactory.GetRepository<DiscordMessageRepository>()
                                            .GetQuery()
@@ -198,67 +117,7 @@ public class StatisticsVisualizerService : LocatedServiceBase
                 messagesLabels.Add(LocalizationGroup.GetText("MeOverviewOtherMessages", "Other"));
             }
 
-            var chartConfiguration = new ChartConfigurationData
-                                     {
-                                         Type = "outlabeledDoughnut",
-                                         Data = new Scruffy.Data.Json.QuickChart.Data
-                                                {
-                                                    DataSets = [
-                                                                   new DataSet<int>
-                                                                   {
-                                                                       BorderColor = "#333333",
-                                                                       BackgroundColor = [
-                                                                                             "#0d1c26",
-                                                                                             "#142b39",
-                                                                                             "#1d3e53",
-                                                                                             "#21475e",
-                                                                                             "#2e6384",
-                                                                                             "#357197",
-                                                                                             "#3c80aa",
-                                                                                             "#428ebd",
-                                                                                             "#5599c3",
-                                                                                             "#68a4ca"
-                                                                                         ],
-                                                                       Data = messagesData
-                                                                   }
-                                                               ],
-                                                    Labels = messagesLabels
-                                                },
-                                         Options = new OptionsCollection
-                                                   {
-                                                       Plugins = new PluginsCollection
-                                                                 {
-                                                                     Legend = false,
-                                                                     OutLabels = new OutLabelsCollection
-                                                                                 {
-                                                                                     Text = "%l (%v)",
-                                                                                     Stretch = 40
-                                                                                 },
-                                                                     DoughnutLabel = new DoughnutLabelCollection
-                                                                                     {
-                                                                                         Labels = [
-                                                                                                      new Label
-                                                                                                      {
-                                                                                                          Color = "white",
-                                                                                                          Text = messagesSum.ToString()
-                                                                                                      },
-                                                                                                      new Label
-                                                                                                      {
-                                                                                                          Color = "white",
-                                                                                                          Text = LocalizationGroup.GetText("MeOverviewMessages", "messages")
-                                                                                                      }
-                                                                                                  ]
-                                                                                     }
-                                                                 },
-                                                       Title = new TitleConfiguration
-                                                               {
-                                                                   Display = true,
-                                                                   FontColor = "white",
-                                                                   FontSize = 30,
-                                                                   Text = LocalizationGroup.GetText("MeOverviewMessagesField", "Messages")
-                                                               }
-                                                   }
-                                     };
+            var chartConfiguration = BuildMessagesChart(messagesData, messagesLabels, messagesSum);
 
             var chartStream = await _quickChartConnector.GetChartAsStream(new ChartData
                                                                           {
@@ -283,6 +142,194 @@ public class StatisticsVisualizerService : LocatedServiceBase
                                     .ConfigureAwait(false);
             }
         }
+    }
+
+    /// <summary>
+    /// Add the general information about the user
+    /// </summary>
+    /// <param name="embedBuilder">Embed builder</param>
+    /// <param name="commandContext">Command context</param>
+    private void AddUserInfoField(EmbedBuilder embedBuilder, IContextContainer commandContext)
+    {
+        var stringBuilder = new StringBuilder();
+
+        stringBuilder.Append(LocalizationGroup.GetText("MeOverviewJoined", "Joined:"));
+        stringBuilder.Append(' ');
+        stringBuilder.Append(Format.Code(commandContext.Member.JoinedAt?.LocalDateTime.ToString("g")));
+        stringBuilder.Append(Environment.NewLine);
+
+        stringBuilder.Append(LocalizationGroup.GetText("MeOverviewCreated", "Created:"));
+        stringBuilder.Append(' ');
+        stringBuilder.Append(Format.Code(commandContext.User.CreatedAt.LocalDateTime.ToString("g")));
+        stringBuilder.Append(Environment.NewLine);
+
+        stringBuilder.Append(LocalizationGroup.GetText("MeOverviewUserId", "User ID:"));
+        stringBuilder.Append(' ');
+        stringBuilder.Append(Format.Code(commandContext.User.Id.ToString()));
+        stringBuilder.Append(Environment.NewLine);
+
+        embedBuilder.AddField(LocalizationGroup.GetText("MeOverviewUserInfo", "User Info"), stringBuilder.ToString());
+    }
+
+    /// <summary>
+    /// Add the channel in which the user is most active
+    /// </summary>
+    /// <param name="embedBuilder">Embed builder</param>
+    /// <param name="commandContext">Command context</param>
+    /// <param name="dbFactory">Repository factory</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task AddMostActiveChannelField(EmbedBuilder embedBuilder, IContextContainer commandContext, RepositoryFactory dbFactory)
+    {
+        var stringBuilder = new StringBuilder();
+
+        var mostActive = dbFactory.GetRepository<DiscordMessageRepository>()
+                                  .GetQuery()
+                                  .Where(obj => obj.DiscordServerId == commandContext.Guild.Id
+                                                && obj.DiscordAccountId == commandContext.User.Id)
+                                  .GroupBy(obj => obj.DiscordChannelId)
+                                  .Select(obj => new
+                                                 {
+                                                     Channeld = obj.Key,
+                                                     Count = obj.Count()
+                                                 })
+                                  .OrderByDescending(obj => obj.Count)
+                                  .FirstOrDefault();
+
+        if (mostActive != null)
+        {
+            var channel = await commandContext.Guild
+                                              .GetChannelAsync(mostActive.Channeld)
+                                              .ConfigureAwait(false);
+
+            if (channel is ITextChannel textChannel)
+            {
+                stringBuilder.Append(LocalizationGroup.GetText("MeOverviewMessage", "Message:"));
+                stringBuilder.Append(' ');
+                stringBuilder.Append(textChannel.Mention);
+                stringBuilder.Append(' ');
+                stringBuilder.Append(Format.Code($"{mostActive.Count} {LocalizationGroup.GetText("MeOverviewMessages", "messages")}"));
+            }
+        }
+
+        stringBuilder.Append('\u200b');
+
+        embedBuilder.AddField(LocalizationGroup.GetText("MeOverviewMostActive", "Most Active Channel"), stringBuilder.ToString());
+    }
+
+    /// <summary>
+    /// Add the count of messages in the last days
+    /// </summary>
+    /// <param name="embedBuilder">Embed builder</param>
+    /// <param name="commandContext">Command context</param>
+    /// <param name="dbFactory">Repository factory</param>
+    /// <param name="now">Current time</param>
+    private void AddMessagesField(EmbedBuilder embedBuilder, IContextContainer commandContext, RepositoryFactory dbFactory, DateTime now)
+    {
+        var stringBuilder = new StringBuilder();
+
+        stringBuilder.Append(LocalizationGroup.GetText("MeOverview60Days", "60 Days:"));
+        stringBuilder.Append(' ');
+
+        var limit = now.AddDays(-60);
+
+        stringBuilder.Append(Format.Code($"{dbFactory.GetRepository<DiscordMessageRepository>()
+                                                     .GetQuery()
+                                                     .Count(obj => obj.DiscordServerId == commandContext.Guild.Id
+                                                                   && obj.DiscordAccountId == commandContext.User.Id
+                                                                   && obj.TimeStamp > limit)} {LocalizationGroup.GetText("MeOverviewMessages", "messages")}"));
+        stringBuilder.Append(Environment.NewLine);
+        stringBuilder.Append(LocalizationGroup.GetText("MeOverview7Days", "7 Days:"));
+        stringBuilder.Append(' ');
+        limit = now.AddDays(-7);
+        stringBuilder.Append(Format.Code($"{dbFactory.GetRepository<DiscordMessageRepository>()
+                                                     .GetQuery()
+                                                     .Count(obj => obj.DiscordServerId == commandContext.Guild.Id
+                                                                   && obj.DiscordAccountId == commandContext.User.Id
+                                                                   && obj.TimeStamp > limit)} {LocalizationGroup.GetText("MeOverviewMessages", "messages")}"));
+        stringBuilder.Append(Environment.NewLine);
+        stringBuilder.Append(LocalizationGroup.GetText("MeOverview24Hours", "24 Hours:"));
+        stringBuilder.Append(' ');
+        limit = now.AddDays(-1);
+        stringBuilder.Append(Format.Code($"{dbFactory.GetRepository<DiscordMessageRepository>()
+                                                     .GetQuery()
+                                                     .Count(obj => obj.DiscordServerId == commandContext.Guild.Id
+                                                                   && obj.DiscordAccountId == commandContext.User.Id
+                                                                   && obj.TimeStamp > limit)} {LocalizationGroup.GetText("MeOverviewMessages", "messages")}"));
+        stringBuilder.Append(Environment.NewLine);
+
+        embedBuilder.AddField(LocalizationGroup.GetText("MeOverviewMessagesField", "Messages"), stringBuilder.ToString());
+    }
+
+    /// <summary>
+    /// Build the chart of the messages per channel
+    /// </summary>
+    /// <param name="messagesData">Count of messages per channel</param>
+    /// <param name="messagesLabels">Channel names</param>
+    /// <param name="messagesSum">Total count of messages</param>
+    /// <returns>Chart configuration</returns>
+    private ChartConfigurationData BuildMessagesChart(List<int> messagesData, List<string> messagesLabels, int messagesSum)
+    {
+        return new ChartConfigurationData
+               {
+                   Type = "outlabeledDoughnut",
+                   Data = new Scruffy.Data.Json.QuickChart.Data
+                          {
+                              DataSets = [
+                                             new DataSet<int>
+                                             {
+                                                 BorderColor = "#333333",
+                                                 BackgroundColor = [
+                                                                       "#0d1c26",
+                                                                       "#142b39",
+                                                                       "#1d3e53",
+                                                                       "#21475e",
+                                                                       "#2e6384",
+                                                                       "#357197",
+                                                                       "#3c80aa",
+                                                                       "#428ebd",
+                                                                       "#5599c3",
+                                                                       "#68a4ca"
+                                                                   ],
+                                                 Data = messagesData
+                                             }
+                                         ],
+                              Labels = messagesLabels
+                          },
+                   Options = new OptionsCollection
+                             {
+                                 Plugins = new PluginsCollection
+                                           {
+                                               Legend = false,
+                                               OutLabels = new OutLabelsCollection
+                                                           {
+                                                               Text = "%l (%v)",
+                                                               Stretch = 40
+                                                           },
+                                               DoughnutLabel = new DoughnutLabelCollection
+                                                               {
+                                                                   Labels = [
+                                                                                new Label
+                                                                                {
+                                                                                    Color = "white",
+                                                                                    Text = messagesSum.ToString()
+                                                                                },
+                                                                                new Label
+                                                                                {
+                                                                                    Color = "white",
+                                                                                    Text = LocalizationGroup.GetText("MeOverviewMessages", "messages")
+                                                                                }
+                                                                            ]
+                                                               }
+                                           },
+                                 Title = new TitleConfiguration
+                                         {
+                                             Display = true,
+                                             FontColor = "white",
+                                             FontSize = 30,
+                                             Text = LocalizationGroup.GetText("MeOverviewMessagesField", "Messages")
+                                         }
+                             }
+               };
     }
 
     #endregion // Methods

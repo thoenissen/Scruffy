@@ -45,7 +45,7 @@ public class GuildSpecialRankPointsJob : LocatedAsyncJob
 
     #endregion // Constructor
 
-    #region Static methods
+    #region Methods
 
     /// <summary>
     /// Get the configurations of the points of all special ranks
@@ -226,10 +226,6 @@ public class GuildSpecialRankPointsJob : LocatedAsyncJob
         builder.AddField(title, stringBuilder.ToString());
     }
 
-    #endregion // Static methods
-
-    #region Methods
-
     /// <summary>
     /// Add the points of a special rank to all members
     /// </summary>
@@ -305,7 +301,7 @@ public class GuildSpecialRankPointsJob : LocatedAsyncJob
             return;
         }
 
-        await SendNotification(client, guild, configuration, changes).ConfigureAwait(false);
+        await PostRoleChanges(client, guild, configuration, changes).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -316,7 +312,7 @@ public class GuildSpecialRankPointsJob : LocatedAsyncJob
     /// <param name="configuration">Configuration</param>
     /// <param name="changes">Changed roles</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
-    private async Task SendNotification(DiscordSocketClient client, SocketGuild guild, GuildSpecialRankRoleConfigurationData configuration, List<(bool IsGrant, IGuildUser User)> changes)
+    private async Task PostRoleChanges(DiscordSocketClient client, SocketGuild guild, GuildSpecialRankRoleConfigurationData configuration, List<(bool IsGrant, IGuildUser User)> changes)
     {
         var builder = new EmbedBuilder().WithTitle(LocalizationGroup.GetText("RoleAssignment", "Role assignment"))
                                         .WithDescription($"{configuration.Description} ({guild.GetRole(configuration.DiscordRoleId).Mention})")

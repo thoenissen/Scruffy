@@ -6,9 +6,9 @@ using Scruffy.Services.Guild.Jobs;
 namespace Scruffy.Services.Guild;
 
 /// <summary>
-/// Calculates the value of donated items
+/// Calculation of the item values for <see cref="GuildDonationCalculationJob"/>
 /// </summary>
-public class GuildDonationValueCalculator
+public class GuildDonationItemValueCalculator
 {
     #region Fields
 
@@ -25,7 +25,7 @@ public class GuildDonationValueCalculator
     /// Constructor
     /// </summary>
     /// <param name="itemData">Item data</param>
-    public GuildDonationValueCalculator(IGuildWars2ItemDataSource itemData)
+    public GuildDonationItemValueCalculator(IGuildWars2ItemDataSource itemData)
     {
         _itemData = itemData;
     }
@@ -39,7 +39,7 @@ public class GuildDonationValueCalculator
     /// </summary>
     /// <param name="itemId">Item ID</param>
     /// <returns>Value and whether it is relevant for the donation threshold, or <see langword="null"/> if the value is unknown</returns>
-    public async Task<(long Value, bool IsThresholdRelevant)?> GetValue(int itemId)
+    public async Task<(long Value, bool IsDonationThresholdRelevant)?> GetValue(int itemId)
     {
         var customValue = await _itemData.GetCustomValue(itemId).ConfigureAwait(false);
 

@@ -13,6 +13,21 @@ public class RaidAppointmentMessageData
     public DateTime TimeStamp { get; set; }
 
     /// <summary>
+    /// Registration deadline
+    /// </summary>
+    public DateTime Deadline { get; set; }
+
+    /// <summary>
+    /// Alias name of the configuration
+    /// </summary>
+    public string AliasName { get; set; }
+
+    /// <summary>
+    /// Count of groups
+    /// </summary>
+    public int GroupCount { get; set; }
+
+    /// <summary>
     /// Id of the channel
     /// </summary>
     public ulong ChannelId { get; set; }

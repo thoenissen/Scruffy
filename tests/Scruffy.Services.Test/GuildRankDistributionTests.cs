@@ -7,7 +7,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Scruffy.Data.Services.Guild;
 using Scruffy.Services.Guild;
 
-namespace Scruffy.Services.Test.Guild;
+namespace Scruffy.Services.Test;
 
 /// <summary>
 /// Tests for <see cref="GuildRankDistribution"/>
@@ -118,9 +118,9 @@ public class GuildRankDistributionTests
     /// </summary>
     /// <param name="percentages">Share of the members per rank</param>
     /// <returns>Ranks, beginning with the highest order</returns>
-    private static List<GuildRankQuotaData> CreateRanks(params double[] percentages)
+    private static List<GuildRankDistributionData> CreateRanks(params double[] percentages)
     {
-        return percentages.Select((obj, index) => new GuildRankQuotaData
+        return percentages.Select((obj, index) => new GuildRankDistributionData
                                                   {
                                                       Id = index + 1,
                                                       Order = index + 1,
@@ -136,7 +136,7 @@ public class GuildRankDistributionTests
     /// <param name="ranks">Ranks</param>
     /// <param name="userCount">Number of users</param>
     /// <returns>Ids of the ranks</returns>
-    private static List<int> TakeSlots(List<GuildRankQuotaData> ranks, int userCount)
+    private static List<int> TakeSlots(List<GuildRankDistributionData> ranks, int userCount)
     {
         var distribution = new GuildRankDistribution(ranks, userCount);
 

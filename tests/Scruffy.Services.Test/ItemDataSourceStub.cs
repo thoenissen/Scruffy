@@ -6,7 +6,7 @@ using Scruffy.Data.Json.GuildWars2.TradingPost;
 using Scruffy.Data.Services.Guild;
 using Scruffy.Services.Guild;
 
-namespace Scruffy.Services.Test.Guild;
+namespace Scruffy.Services.Test;
 
 /// <summary>
 /// Item data which is held in memory

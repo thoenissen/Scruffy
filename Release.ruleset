@@ -88,7 +88,7 @@
     <Rule Id="RH2005" Action="Error" />
     <Rule Id="RH2006" Action="Error" />
     <Rule Id="RH2007" Action="Error" />
-    <Rule Id="RH2008" Action="None" />
+    <Rule Id="RH2008" Action="Error" />
     <Rule Id="RH2009" Action="Error" />
     <Rule Id="RH2101" Action="Error" />
     <Rule Id="RH2102" Action="Error" />

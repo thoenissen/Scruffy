@@ -1,14 +1,14 @@
 namespace Scruffy.Data.Services.Guild;
 
 /// <summary>
-/// User whose guild rank is checked
+/// User whose guild rank is determined
 /// </summary>
-public class GuildRankCandidateData
+public class GuildRankAssignmentUserData
 {
     #region Properties
 
     /// <summary>
-    /// User id
+    /// Id of the user
     /// </summary>
     public long UserId { get; set; }
 
@@ -23,7 +23,7 @@ public class GuildRankCandidateData
     public int? CurrentRankId { get; set; }
 
     /// <summary>
-    /// Time stamp of the current rank assignment
+    /// Timestamp of the current rank assignment
     /// </summary>
     public DateTime? CurrentRankAssignment { get; set; }
 

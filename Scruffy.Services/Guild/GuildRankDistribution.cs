@@ -12,7 +12,7 @@ public class GuildRankDistribution
     /// <summary>
     /// Ranks, beginning with the highest order
     /// </summary>
-    private readonly List<GuildRankQuotaData> _ranks;
+    private readonly List<GuildRankDistributionData> _ranks;
 
     /// <summary>
     /// Ranks with free slots, beginning with the lowest order
@@ -28,7 +28,7 @@ public class GuildRankDistribution
     /// </summary>
     /// <param name="ranks">Ranks, beginning with the highest order. There has to be at least one rank.</param>
     /// <param name="userCount">Number of users</param>
-    public GuildRankDistribution(List<GuildRankQuotaData> ranks, int userCount)
+    public GuildRankDistribution(List<GuildRankDistributionData> ranks, int userCount)
     {
         _ranks = ranks;
         _freeRanks = new Stack<GuildRankAssignmentData>(ranks.Select(obj => new GuildRankAssignmentData

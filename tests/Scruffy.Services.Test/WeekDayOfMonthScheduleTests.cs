@@ -7,7 +7,7 @@ using Scruffy.Data.Enumerations.Calendar;
 using Scruffy.Data.Services.Calendar;
 using Scruffy.Services.Calendar;
 
-namespace Scruffy.Services.Test.Calendar;
+namespace Scruffy.Services.Test;
 
 /// <summary>
 /// Tests for <see cref="WeekDayOfMonthSchedule"/>

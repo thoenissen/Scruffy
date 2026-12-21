@@ -37,6 +37,221 @@ public class GuildSpecialRankEditDialogElement : DialogEmbedReactionElementBase<
 
     #endregion // Constructor
 
+    #region Methods
+
+    /// <summary>
+    /// Reactions to edit the values of the special rank
+    /// </summary>
+    /// <returns>Reactions</returns>
+    private List<ReactionData<bool>> GetValueReactions()
+    {
+        return [
+                   new ReactionData<bool>
+                   {
+                       Emote = DiscordEmoteService.GetEditEmote(CommandContext.Client),
+                       CommandText = LocalizationGroup.GetFormattedText("EditDescriptionCommand", "{0} Edit description", DiscordEmoteService.GetEditEmote(CommandContext.Client)),
+                       Func = async () =>
+                              {
+                                  var description = await RunSubElement<GuildSpecialRankDescriptionDialogElement, string>().ConfigureAwait(false);
+
+                                  using (var dbFactory = RepositoryFactory.CreateInstance())
+                                  {
+                                      var rankId = DialogContext.GetValue<long>("RankId");
+
+                                      dbFactory.GetRepository<GuildSpecialRankConfigurationRepository>()
+                                               .Refresh(obj => obj.Id == rankId,
+                                                        obj => obj.Description = description);
+                                  }
+
+                                  return true;
+                              }
+                   },
+                   new ReactionData<bool>
+                   {
+                       Emote = DiscordEmoteService.GetEdit2Emote(CommandContext.Client),
+                       CommandText = LocalizationGroup.GetFormattedText("EditRoleCommand", "{0} Edit role", DiscordEmoteService.GetEdit2Emote(CommandContext.Client)),
+                       Func = async () =>
+                              {
+                                  var roleId = await RunSubElement<GuildSpecialRankDiscordRoleDialogElement, ulong>().ConfigureAwait(false);
+
+                                  using (var dbFactory = RepositoryFactory.CreateInstance())
+                                  {
+                                      var rankId = DialogContext.GetValue<long>("RankId");
+
+                                      dbFactory.GetRepository<GuildSpecialRankConfigurationRepository>()
+                                               .Refresh(obj => obj.Id == rankId,
+                                                        obj => obj.DiscordRoleId = roleId);
+                                  }
+
+                                  return true;
+                              }
+                   },
+                   new ReactionData<bool>
+                   {
+                       Emote = DiscordEmoteService.GetEdit3Emote(CommandContext.Client),
+                       CommandText = LocalizationGroup.GetFormattedText("EditMaximumPointsCommand", "{0} Edit maximum points", DiscordEmoteService.GetEdit3Emote(CommandContext.Client)),
+                       Func = async () =>
+                              {
+                                  var maximumPoints = await RunSubElement<GuildSpecialRankMaximumPointsDialogElement, double>().ConfigureAwait(false);
+
+                                  using (var dbFactory = RepositoryFactory.CreateInstance())
+                                  {
+                                      var rankId = DialogContext.GetValue<long>("RankId");
+
+                                      dbFactory.GetRepository<GuildSpecialRankConfigurationRepository>()
+                                               .Refresh(obj => obj.Id == rankId,
+                                                        obj => obj.MaximumPoints = maximumPoints);
+                                  }
+
+                                  return true;
+                              }
+                   },
+                   new ReactionData<bool>
+                   {
+                       Emote = DiscordEmoteService.GetEdit4Emote(CommandContext.Client),
+                       CommandText = LocalizationGroup.GetFormattedText("EditGrantThresholdCommand", "{0} Edit grant threshold", DiscordEmoteService.GetEdit4Emote(CommandContext.Client)),
+                       Func = async () =>
+                              {
+                                  var grantThreshold = await RunSubElement<GuildSpecialRankGrantThresholdDialogElement, double>().ConfigureAwait(false);
+
+                                  using (var dbFactory = RepositoryFactory.CreateInstance())
+                                  {
+                                      var rankId = DialogContext.GetValue<long>("RankId");
+
+                                      dbFactory.GetRepository<GuildSpecialRankConfigurationRepository>()
+                                               .Refresh(obj => obj.Id == rankId,
+                                                        obj => obj.GrantThreshold = grantThreshold);
+                                  }
+
+                                  return true;
+                              }
+                   },
+                   new ReactionData<bool>
+                   {
+                       Emote = DiscordEmoteService.GetEdit5Emote(CommandContext.Client),
+                       CommandText = LocalizationGroup.GetFormattedText("EditRemoveThresholdCommand", "{0} Edit remove threshold", DiscordEmoteService.GetEdit5Emote(CommandContext.Client)),
+                       Func = async () =>
+                              {
+                                  var removeThreshold = await RunSubElement<GuildSpecialRankRemoveThresholdDialogElement, double>().ConfigureAwait(false);
+
+                                  using (var dbFactory = RepositoryFactory.CreateInstance())
+                                  {
+                                      var rankId = DialogContext.GetValue<long>("RankId");
+
+                                      dbFactory.GetRepository<GuildSpecialRankConfigurationRepository>()
+                                               .Refresh(obj => obj.Id == rankId,
+                                                        obj => obj.RemoveThreshold = removeThreshold);
+                                  }
+
+                                  return true;
+                              }
+                   }
+               ];
+    }
+
+    /// <summary>
+    /// Reactions to edit the role assignments of the special rank
+    /// </summary>
+    /// <returns>Reactions</returns>
+    private List<ReactionData<bool>> GetRoleAssignmentReactions()
+    {
+        return [
+                   new ReactionData<bool>
+                   {
+                       Emote = DiscordEmoteService.GetAddEmote(CommandContext.Client),
+                       CommandText = LocalizationGroup.GetFormattedText("AddPointRoleCommand", "{0} Add point role", DiscordEmoteService.GetAddEmote(CommandContext.Client)),
+                       Func = async () =>
+                              {
+                                  var assignmentData = await RunSubForm<CreateGuildSpecialRankRoleAssignment>().ConfigureAwait(false);
+
+                                  using (var dbFactory = RepositoryFactory.CreateInstance())
+                                  {
+                                      var rankId = DialogContext.GetValue<long>("RankId");
+
+                                      dbFactory.GetRepository<GuildSpecialRankRoleAssignmentRepository>()
+                                               .AddOrRefresh(obj => obj.ConfigurationId == rankId
+                                                                    && obj.DiscordRoleId == assignmentData.DiscordRoleId,
+                                                             obj =>
+                                                             {
+                                                                 obj.ConfigurationId = rankId;
+                                                                 obj.DiscordRoleId = assignmentData.DiscordRoleId;
+                                                                 obj.Points = assignmentData.Points;
+                                                             });
+                                  }
+
+                                  return true;
+                              }
+                   },
+                   new ReactionData<bool>
+                   {
+                       Emote = DiscordEmoteService.GetTrashCanEmote(CommandContext.Client),
+                       CommandText = LocalizationGroup.GetFormattedText("RemovePointRoleCommand", "{0} Remove point role", DiscordEmoteService.GetTrashCanEmote(CommandContext.Client)),
+                       Func = async () =>
+                              {
+                                  var roleId = await RunSubElement<GuildSpecialRankRoleAssignmentSelectionDialog, ulong>().ConfigureAwait(false);
+
+                                  using (var dbFactory = RepositoryFactory.CreateInstance())
+                                  {
+                                      var rankId = DialogContext.GetValue<long>("RankId");
+
+                                      dbFactory.GetRepository<GuildSpecialRankRoleAssignmentRepository>()
+                                               .Remove(obj => obj.ConfigurationId == rankId
+                                                              && obj.DiscordRoleId == roleId);
+                                  }
+
+                                  return true;
+                              }
+                   },
+                   new ReactionData<bool>
+                   {
+                       Emote = DiscordEmoteService.GetAdd2Emote(CommandContext.Client),
+                       CommandText = LocalizationGroup.GetFormattedText("AddIgnoreRoleCommand", "{0} Add ignore role", DiscordEmoteService.GetAdd2Emote(CommandContext.Client)),
+                       Func = async () =>
+                              {
+                                  var discordId = await RunSubElement<GuildSpecialRankRoleAssignmentDiscordRoleDialogElement, ulong>().ConfigureAwait(false);
+
+                                  using (var dbFactory = RepositoryFactory.CreateInstance())
+                                  {
+                                      var rankId = DialogContext.GetValue<long>("RankId");
+
+                                      dbFactory.GetRepository<GuildSpecialRankIgnoreRoleAssignmentRepository>()
+                                               .AddOrRefresh(obj => obj.ConfigurationId == rankId
+                                                                    && obj.DiscordRoleId == discordId,
+                                                             obj =>
+                                                             {
+                                                                 obj.ConfigurationId = rankId;
+                                                                 obj.DiscordRoleId = discordId;
+                                                             });
+                                  }
+
+                                  return true;
+                              }
+                   },
+                   new ReactionData<bool>
+                   {
+                       Emote = DiscordEmoteService.GetTrashCan2Emote(CommandContext.Client),
+                       CommandText = LocalizationGroup.GetFormattedText("RemoveIgnoreRoleCommand", "{0} Remove ignore role", DiscordEmoteService.GetTrashCan2Emote(CommandContext.Client)),
+                       Func = async () =>
+                              {
+                                  var discordId = await RunSubElement<GuildSpecialRankRoleAssignmentDiscordRoleDialogElement, ulong>().ConfigureAwait(false);
+
+                                  using (var dbFactory = RepositoryFactory.CreateInstance())
+                                  {
+                                      var rankId = DialogContext.GetValue<long>("RankId");
+
+                                      dbFactory.GetRepository<GuildSpecialRankRoleAssignmentRepository>()
+                                               .Remove(obj => obj.ConfigurationId == rankId
+                                                              && obj.DiscordRoleId == discordId);
+                                  }
+
+                                  return true;
+                              }
+                   }
+               ];
+    }
+
+    #endregion // Methods
+
     #region DialogEmbedReactionElementBase
 
     /// <inheritdoc/>
@@ -106,197 +321,8 @@ public class GuildSpecialRankEditDialogElement : DialogEmbedReactionElementBase<
     public override IReadOnlyList<ReactionData<bool>> GetReactions()
     {
         return _reactions ??= [
-                                  new ReactionData<bool>
-                                  {
-                                      Emote = DiscordEmoteService.GetEditEmote(CommandContext.Client),
-                                      CommandText = LocalizationGroup.GetFormattedText("EditDescriptionCommand", "{0} Edit description", DiscordEmoteService.GetEditEmote(CommandContext.Client)),
-                                      Func = async () =>
-                                             {
-                                                 var description = await RunSubElement<GuildSpecialRankDescriptionDialogElement, string>().ConfigureAwait(false);
-
-                                                 using (var dbFactory = RepositoryFactory.CreateInstance())
-                                                 {
-                                                     var rankId = DialogContext.GetValue<long>("RankId");
-
-                                                     dbFactory.GetRepository<GuildSpecialRankConfigurationRepository>()
-                                                              .Refresh(obj => obj.Id == rankId,
-                                                                       obj => obj.Description = description);
-                                                 }
-
-                                                 return true;
-                                             }
-                                  },
-                                  new ReactionData<bool>
-                                  {
-                                      Emote = DiscordEmoteService.GetEdit2Emote(CommandContext.Client),
-                                      CommandText = LocalizationGroup.GetFormattedText("EditRoleCommand", "{0} Edit role", DiscordEmoteService.GetEdit2Emote(CommandContext.Client)),
-                                      Func = async () =>
-                                             {
-                                                 var roleId = await RunSubElement<GuildSpecialRankDiscordRoleDialogElement, ulong>().ConfigureAwait(false);
-
-                                                 using (var dbFactory = RepositoryFactory.CreateInstance())
-                                                 {
-                                                     var rankId = DialogContext.GetValue<long>("RankId");
-
-                                                     dbFactory.GetRepository<GuildSpecialRankConfigurationRepository>()
-                                                              .Refresh(obj => obj.Id == rankId,
-                                                                       obj => obj.DiscordRoleId = roleId);
-                                                 }
-
-                                                 return true;
-                                             }
-                                  },
-                                  new ReactionData<bool>
-                                  {
-                                      Emote = DiscordEmoteService.GetEdit3Emote(CommandContext.Client),
-                                      CommandText = LocalizationGroup.GetFormattedText("EditMaximumPointsCommand", "{0} Edit maximum points", DiscordEmoteService.GetEdit3Emote(CommandContext.Client)),
-                                      Func = async () =>
-                                             {
-                                                 var maximumPoints = await RunSubElement<GuildSpecialRankMaximumPointsDialogElement, double>().ConfigureAwait(false);
-
-                                                 using (var dbFactory = RepositoryFactory.CreateInstance())
-                                                 {
-                                                     var rankId = DialogContext.GetValue<long>("RankId");
-
-                                                     dbFactory.GetRepository<GuildSpecialRankConfigurationRepository>()
-                                                              .Refresh(obj => obj.Id == rankId,
-                                                                       obj => obj.MaximumPoints = maximumPoints);
-                                                 }
-
-                                                 return true;
-                                             }
-                                  },
-                                  new ReactionData<bool>
-                                  {
-                                      Emote = DiscordEmoteService.GetEdit4Emote(CommandContext.Client),
-                                      CommandText = LocalizationGroup.GetFormattedText("EditGrantThresholdCommand", "{0} Edit grant threshold", DiscordEmoteService.GetEdit4Emote(CommandContext.Client)),
-                                      Func = async () =>
-                                             {
-                                                 var grantThreshold = await RunSubElement<GuildSpecialRankGrantThresholdDialogElement, double>().ConfigureAwait(false);
-
-                                                 using (var dbFactory = RepositoryFactory.CreateInstance())
-                                                 {
-                                                     var rankId = DialogContext.GetValue<long>("RankId");
-
-                                                     dbFactory.GetRepository<GuildSpecialRankConfigurationRepository>()
-                                                              .Refresh(obj => obj.Id == rankId,
-                                                                       obj => obj.GrantThreshold = grantThreshold);
-                                                 }
-
-                                                 return true;
-                                             }
-                                  },
-                                  new ReactionData<bool>
-                                  {
-                                      Emote = DiscordEmoteService.GetEdit5Emote(CommandContext.Client),
-                                      CommandText = LocalizationGroup.GetFormattedText("EditRemoveThresholdCommand", "{0} Edit remove threshold", DiscordEmoteService.GetEdit5Emote(CommandContext.Client)),
-                                      Func = async () =>
-                                             {
-                                                 var removeThreshold = await RunSubElement<GuildSpecialRankRemoveThresholdDialogElement, double>().ConfigureAwait(false);
-
-                                                 using (var dbFactory = RepositoryFactory.CreateInstance())
-                                                 {
-                                                     var rankId = DialogContext.GetValue<long>("RankId");
-
-                                                     dbFactory.GetRepository<GuildSpecialRankConfigurationRepository>()
-                                                              .Refresh(obj => obj.Id == rankId,
-                                                                       obj => obj.RemoveThreshold = removeThreshold);
-                                                 }
-
-                                                 return true;
-                                             }
-                                  },
-                                  new ReactionData<bool>
-                                  {
-                                      Emote = DiscordEmoteService.GetAddEmote(CommandContext.Client),
-                                      CommandText = LocalizationGroup.GetFormattedText("AddPointRoleCommand", "{0} Add point role", DiscordEmoteService.GetAddEmote(CommandContext.Client)),
-                                      Func = async () =>
-                                             {
-                                                 var assignmentData = await RunSubForm<CreateGuildSpecialRankRoleAssignment>().ConfigureAwait(false);
-
-                                                 using (var dbFactory = RepositoryFactory.CreateInstance())
-                                                 {
-                                                     var rankId = DialogContext.GetValue<long>("RankId");
-
-                                                     dbFactory.GetRepository<GuildSpecialRankRoleAssignmentRepository>()
-                                                              .AddOrRefresh(obj => obj.ConfigurationId == rankId
-                                                                                   && obj.DiscordRoleId == assignmentData.DiscordRoleId,
-                                                                            obj =>
-                                                                            {
-                                                                                obj.ConfigurationId = rankId;
-                                                                                obj.DiscordRoleId = assignmentData.DiscordRoleId;
-                                                                                obj.Points = assignmentData.Points;
-                                                                            });
-                                                 }
-
-                                                 return true;
-                                             }
-                                  },
-                                  new ReactionData<bool>
-                                  {
-                                      Emote = DiscordEmoteService.GetTrashCanEmote(CommandContext.Client),
-                                      CommandText = LocalizationGroup.GetFormattedText("RemovePointRoleCommand", "{0} Remove point role", DiscordEmoteService.GetTrashCanEmote(CommandContext.Client)),
-                                      Func = async () =>
-                                             {
-                                                 var roleId = await RunSubElement<GuildSpecialRankRoleAssignmentSelectionDialog, ulong>().ConfigureAwait(false);
-
-                                                 using (var dbFactory = RepositoryFactory.CreateInstance())
-                                                 {
-                                                     var rankId = DialogContext.GetValue<long>("RankId");
-
-                                                     dbFactory.GetRepository<GuildSpecialRankRoleAssignmentRepository>()
-                                                              .Remove(obj => obj.ConfigurationId == rankId
-                                                                             && obj.DiscordRoleId == roleId);
-                                                 }
-
-                                                 return true;
-                                             }
-                                  },
-                                  new ReactionData<bool>
-                                  {
-                                      Emote = DiscordEmoteService.GetAdd2Emote(CommandContext.Client),
-                                      CommandText = LocalizationGroup.GetFormattedText("AddIgnoreRoleCommand", "{0} Add ignore role", DiscordEmoteService.GetAdd2Emote(CommandContext.Client)),
-                                      Func = async () =>
-                                             {
-                                                 var discordId = await RunSubElement<GuildSpecialRankRoleAssignmentDiscordRoleDialogElement, ulong>().ConfigureAwait(false);
-
-                                                 using (var dbFactory = RepositoryFactory.CreateInstance())
-                                                 {
-                                                     var rankId = DialogContext.GetValue<long>("RankId");
-
-                                                     dbFactory.GetRepository<GuildSpecialRankIgnoreRoleAssignmentRepository>()
-                                                              .AddOrRefresh(obj => obj.ConfigurationId == rankId
-                                                                                   && obj.DiscordRoleId == discordId,
-                                                                            obj =>
-                                                                            {
-                                                                                obj.ConfigurationId = rankId;
-                                                                                obj.DiscordRoleId = discordId;
-                                                                            });
-                                                 }
-
-                                                 return true;
-                                             }
-                                  },
-                                  new ReactionData<bool>
-                                  {
-                                      Emote = DiscordEmoteService.GetTrashCan2Emote(CommandContext.Client),
-                                      CommandText = LocalizationGroup.GetFormattedText("RemoveIgnoreRoleCommand", "{0} Remove ignore role", DiscordEmoteService.GetTrashCan2Emote(CommandContext.Client)),
-                                      Func = async () =>
-                                             {
-                                                 var discordId = await RunSubElement<GuildSpecialRankRoleAssignmentDiscordRoleDialogElement, ulong>().ConfigureAwait(false);
-
-                                                 using (var dbFactory = RepositoryFactory.CreateInstance())
-                                                 {
-                                                     var rankId = DialogContext.GetValue<long>("RankId");
-
-                                                     dbFactory.GetRepository<GuildSpecialRankRoleAssignmentRepository>()
-                                                              .Remove(obj => obj.ConfigurationId == rankId
-                                                                             && obj.DiscordRoleId == discordId);
-                                                 }
-
-                                                 return true;
-                                             }
-                                  },
+                                  .. GetValueReactions(),
+                                  .. GetRoleAssignmentReactions(),
                                   new ReactionData<bool>
                                   {
                                       Emote = DiscordEmoteService.GetCrossEmote(CommandContext.Client),

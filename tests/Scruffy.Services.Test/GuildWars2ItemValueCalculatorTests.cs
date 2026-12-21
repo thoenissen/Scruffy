@@ -6,7 +6,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Scruffy.Services.Guild;
 
-namespace Scruffy.Services.Test.Guild;
+namespace Scruffy.Services.Test;
 
 /// <summary>
 /// Tests for <see cref="GuildWars2ItemValueCalculator"/>

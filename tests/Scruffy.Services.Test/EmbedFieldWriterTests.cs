@@ -6,7 +6,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Scruffy.Services.Discord;
 
-namespace Scruffy.Services.Test.Discord;
+namespace Scruffy.Services.Test;
 
 /// <summary>
 /// Tests for <see cref="EmbedFieldWriter"/>
