@@ -9,4 +9,7 @@
     <CodeAnalysisRuleSet>$(MSBuildThisFileDirectory)Release.ruleset</CodeAnalysisRuleSet>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
   </PropertyGroup>
+  <ItemGroup>
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)reihitsu.json" Visible="false" />
+  </ItemGroup>
 </Project>
