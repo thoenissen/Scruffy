@@ -143,6 +143,91 @@ public class JobSchedulerTests
     }
 
     /// <summary>
+    /// A weekly reminder is posted at the post time and deleted at the deletion time, also from the second week on
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    /// <remarks>The jobs themselves fail, because there is no service provider container. Only their due times matter.</remarks>
+    [TestMethod]
+    public async Task AddWeeklyReminderRepeatsPostAndDeletionAtTheirOwnTimes()
+    {
+        var clock = new ManualTimeProvider(_start, _timeZone);
+        var scheduler = new JobScheduler(clock);
+
+        scheduler.AddWeeklyReminder(1, DayOfWeek.Thursday, new TimeSpan(12, 10, 0), new TimeSpan(12, 20, 0));
+
+        await WaitForBothTimersAsync().ConfigureAwait(false);
+        CollectionAssert.AreEqual(new[] { _start.AddMinutes(10), _start.AddMinutes(20) }, clock.DueTimes);
+
+        // Both jobs run and wait for the second week
+        clock.MoveTo(_start.AddMinutes(20));
+        await WaitForBothTimersAsync().ConfigureAwait(false);
+
+        // Shortly before the runs of the second week, the timers are due at the actual times of the runs
+        clock.MoveTo(_start.AddDays(7));
+        await WaitForBothTimersAsync().ConfigureAwait(false);
+        CollectionAssert.AreEqual(new[] { _start.AddDays(7).AddMinutes(10), _start.AddDays(7).AddMinutes(20) }, clock.DueTimes);
+
+        await StopAsync(scheduler).ConfigureAwait(false);
+
+        async Task WaitForBothTimersAsync()
+        {
+            await clock.WaitForTimerAsync().ConfigureAwait(false);
+            await clock.WaitForTimerAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// A daily or weekly job does not run again for the same day if the clock is set back during the run
+    /// </summary>
+    /// <param name="isWeekly">Weekly instead of daily job</param>
+    /// <param name="expectedDays">Expected days between the runs</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    [TestMethod]
+    [DataRow(false, 1)]
+    [DataRow(true, 7)]
+    public async Task ClockSetBackDoesNotRepeatRun(bool isWeekly, int expectedDays)
+    {
+        var clock = new ManualTimeProvider(_start, _timeZone);
+        var isClockSetBack = false;
+        var job = new TestJob
+                  {
+                      OnExecute = () =>
+                                  {
+                                      if (isClockSetBack == false)
+                                      {
+                                          isClockSetBack = true;
+
+                                          clock.MoveTo(_start);
+                                      }
+
+                                      return Task.CompletedTask;
+                                  }
+                  };
+
+        var serviceProvider = CreateServiceProvider(_ => job);
+
+        await using (serviceProvider.ConfigureAwait(false))
+        {
+            var scheduler = await CreateSchedulerAsync(clock, serviceProvider).ConfigureAwait(false);
+            var timeOfDay = new TimeSpan(12, 30, 0);
+
+            if (isWeekly)
+            {
+                scheduler.AddWeeklyJob(job, DayOfWeek.Thursday, timeOfDay);
+            }
+            else
+            {
+                scheduler.AddDailyJob<TestJob>(timeOfDay);
+            }
+
+            await AssertNextRunAsync(clock, job, _start.AddMinutes(30)).ConfigureAwait(false);
+            await AssertNextRunAsync(clock, job, _start.AddMinutes(30).AddDays(expectedDays)).ConfigureAwait(false);
+
+            await StopAsync(scheduler).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
     /// A daily job runs once on the days of both daylight saving changes
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>

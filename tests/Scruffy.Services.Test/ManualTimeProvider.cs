@@ -72,6 +72,20 @@ internal sealed class ManualTimeProvider : TimeProvider
         }
     }
 
+    /// <summary>
+    /// Points in time at which the pending timers are due, in ascending order
+    /// </summary>
+    public List<DateTimeOffset> DueTimes
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _timers.Select(timer => timer.DueTime).Order().ToList();
+            }
+        }
+    }
+
     #endregion // Properties
 
     #region Methods
