@@ -161,45 +161,57 @@ public sealed class MessageCollectorService : SingletonLocatedServiceBase, IDisp
                     {
                         foreach (var channel in category.Channels)
                         {
-                            _importData = [];
-
-                            if (channel is SocketVoiceChannel)
-                            {
-                                continue;
-                            }
-
-                            if (channel is SocketForumChannel forumChannel)
-                            {
-                                foreach (var thread in await forumChannel.GetActiveThreadsAsync().ConfigureAwait(false))
-                                {
-                                    await GetMessages(thread, guild.Id, channel.Id, thread.Id).ConfigureAwait(false);
-                                }
-
-                                foreach (var thread in await forumChannel.GetPublicArchivedThreadsAsync().ConfigureAwait(false))
-                                {
-                                    await GetMessages(thread, guild.Id, channel.Id, thread.Id).ConfigureAwait(false);
-                                }
-                            }
-                            else if (channel is SocketTextChannel textChannel)
-                            {
-                                foreach (var thread in textChannel.Threads)
-                                {
-                                    await GetMessages(thread, guild.Id, channel.Id, thread.Id).ConfigureAwait(false);
-                                }
-
-                                await GetMessages(textChannel, guild.Id, channel.Id, 0).ConfigureAwait(false);
-                            }
-
-                            if (await dbFactory.GetRepository<DiscordMessageRepository>()
-                                               .BulkInsert(_importData)
-                                               .ConfigureAwait(false) == false)
-                            {
-                                LoggingService.AddJobLogEntry(LogEntryLevel.Error, nameof(MessageCollectorService), "BulkInsert", dbFactory.LastError?.Message, dbFactory.LastError?.ToString());
-                            }
+                            await ImportChannel(dbFactory, guild.Id, channel).ConfigureAwait(false);
                         }
                     }
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Import the messages of a channel and its threads
+    /// </summary>
+    /// <param name="dbFactory">Repository factory</param>
+    /// <param name="guildId">Guild ID</param>
+    /// <param name="channel">Channel</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task ImportChannel(RepositoryFactory dbFactory, ulong guildId, SocketGuildChannel channel)
+    {
+        _importData = [];
+
+        if (channel is SocketVoiceChannel)
+        {
+            return;
+        }
+
+        if (channel is SocketForumChannel forumChannel)
+        {
+            foreach (var thread in await forumChannel.GetActiveThreadsAsync().ConfigureAwait(false))
+            {
+                await GetMessages(thread, guildId, channel.Id, thread.Id).ConfigureAwait(false);
+            }
+
+            foreach (var thread in await forumChannel.GetPublicArchivedThreadsAsync().ConfigureAwait(false))
+            {
+                await GetMessages(thread, guildId, channel.Id, thread.Id).ConfigureAwait(false);
+            }
+        }
+        else if (channel is SocketTextChannel textChannel)
+        {
+            foreach (var thread in textChannel.Threads)
+            {
+                await GetMessages(thread, guildId, channel.Id, thread.Id).ConfigureAwait(false);
+            }
+
+            await GetMessages(textChannel, guildId, channel.Id, 0).ConfigureAwait(false);
+        }
+
+        if (await dbFactory.GetRepository<DiscordMessageRepository>()
+                           .BulkInsert(_importData)
+                           .ConfigureAwait(false) == false)
+        {
+            LoggingService.AddJobLogEntry(LogEntryLevel.Error, nameof(MessageCollectorService), "BulkInsert", dbFactory.LastError?.Message, dbFactory.LastError?.ToString());
         }
     }
 
@@ -228,27 +240,7 @@ public sealed class MessageCollectorService : SingletonLocatedServiceBase, IDisp
 
         await foreach (var collection in messageChannel.GetMessagesAsync().ConfigureAwait(false))
         {
-            foreach (var message in collection.OfType<IUserMessage>())
-            {
-                if (message.Timestamp.LocalDateTime <= lastImport)
-                {
-                    lastMessage = 0;
-
-                    break;
-                }
-
-                _importData.Add(new DiscordMessageBulkInsertData
-                                {
-                                    ServerId = serverId,
-                                    ChannelId = channelId,
-                                    ThreadId = threadId,
-                                    UserId = message.Author.Id,
-                                    MessageId = message.Id,
-                                    TimeStamp = message.Timestamp.LocalDateTime
-                                });
-
-                lastMessage = message.Id;
-            }
+            lastMessage = AddMessages(collection, serverId, channelId, threadId, lastImport, lastMessage);
         }
 
         while (lastMessage != 0)
@@ -259,29 +251,44 @@ public sealed class MessageCollectorService : SingletonLocatedServiceBase, IDisp
 
             await foreach (var collection in messageChannel.GetMessagesAsync(fromMessageId, Direction.Before).ConfigureAwait(false))
             {
-                foreach (var message in collection.OfType<IUserMessage>())
-                {
-                    if (message.Timestamp.LocalDateTime <= lastImport)
-                    {
-                        lastMessage = 0;
-
-                        break;
-                    }
-
-                    _importData.Add(new DiscordMessageBulkInsertData
-                                    {
-                                        ServerId = serverId,
-                                        ChannelId = channelId,
-                                        ThreadId = threadId,
-                                        UserId = message.Author.Id,
-                                        MessageId = message.Id,
-                                        TimeStamp = message.Timestamp.LocalDateTime
-                                    });
-
-                    lastMessage = message.Id;
-                }
+                lastMessage = AddMessages(collection, serverId, channelId, threadId, lastImport, lastMessage);
             }
         }
+    }
+
+    /// <summary>
+    /// Adds the user messages of a page to the import data until the last import is reached
+    /// </summary>
+    /// <param name="messages">Messages, starting with the most recent one</param>
+    /// <param name="serverId">Server ID</param>
+    /// <param name="channelId">Channel ID</param>
+    /// <param name="threadId">Thread ID</param>
+    /// <param name="lastImport">Time stamp of the last import</param>
+    /// <param name="lastMessage">ID of the message added last</param>
+    /// <returns>ID of the message added last or 0 if the last import is reached</returns>
+    private ulong AddMessages(IReadOnlyCollection<IMessage> messages, ulong serverId, ulong channelId, ulong threadId, DateTime? lastImport, ulong lastMessage)
+    {
+        foreach (var message in messages.OfType<IUserMessage>())
+        {
+            if (message.Timestamp.LocalDateTime <= lastImport)
+            {
+                return 0;
+            }
+
+            _importData.Add(new DiscordMessageBulkInsertData
+                            {
+                                ServerId = serverId,
+                                ChannelId = channelId,
+                                ThreadId = threadId,
+                                UserId = message.Author.Id,
+                                MessageId = message.Id,
+                                TimeStamp = message.Timestamp.LocalDateTime
+                            });
+
+            lastMessage = message.Id;
+        }
+
+        return lastMessage;
     }
 
     /// <summary>
