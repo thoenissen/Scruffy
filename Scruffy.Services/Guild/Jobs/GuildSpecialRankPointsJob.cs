@@ -10,6 +10,7 @@ using Scruffy.Data.Entity.Repositories.Discord;
 using Scruffy.Data.Entity.Repositories.Guild;
 using Scruffy.Data.Enumerations.General;
 using Scruffy.Data.Enumerations.Guild;
+using Scruffy.Data.Services.Guild;
 using Scruffy.Services.Core;
 using Scruffy.Services.Core.JobScheduler;
 using Scruffy.Services.CoreData;
@@ -61,16 +62,16 @@ public class GuildSpecialRankPointsJob : LocatedAsyncJob
                 foreach (var configuration in dbFactory.GetRepository<GuildSpecialRankConfigurationRepository>()
                                                        .GetQuery()
                                                        .Where(obj => obj.IsDeleted == false)
-                                                       .Select(obj => new
+                                                       .Select(obj => new GuildSpecialRankPointsConfigurationData
                                                                       {
-                                                                          obj.Id,
-                                                                          obj.Guild.DiscordServerId,
-                                                                          obj.MaximumPoints,
+                                                                          Id = obj.Id,
+                                                                          DiscordServerId = obj.Guild.DiscordServerId,
+                                                                          MaximumPoints = obj.MaximumPoints,
                                                                           Roles = obj.GuildSpecialRankRoleAssignments
-                                                                                     .Select(obj2 => new
+                                                                                     .Select(obj2 => new GuildSpecialRankRolePointsData
                                                                                                      {
-                                                                                                         obj2.DiscordRoleId,
-                                                                                                         obj2.Points
+                                                                                                         DiscordRoleId = obj2.DiscordRoleId,
+                                                                                                         Points = obj2.Points
                                                                                                      }),
                                                                           IgnoreRoles = obj.GuildSpecialRankIgnoreRoleAssignments
                                                                                            .Select(obj2 => obj2.DiscordRoleId)
@@ -85,16 +86,8 @@ public class GuildSpecialRankPointsJob : LocatedAsyncJob
                     {
                         foreach (var user in users)
                         {
-                            if (configuration.IgnoreRoles.Any(obj => user.RoleIds.Any(obj2 => obj2 == obj)) == false)
-                            {
-                                foreach (var role in configuration.Roles)
-                                {
-                                    if (user.RoleIds.Any(obj => obj == role.DiscordRoleId))
-                                    {
-                                        points.Add((user.Id, role.Points));
-                                    }
-                                }
-                            }
+                            points.AddRange(GuildSpecialRankEvaluator.GetRolePoints(configuration, user.RoleIds)
+                                                                     .Select(obj => (user.Id, obj)));
                         }
                     }
 
@@ -139,12 +132,12 @@ public class GuildSpecialRankPointsJob : LocatedAsyncJob
                 foreach (var configuration in dbFactory.GetRepository<GuildSpecialRankConfigurationRepository>()
                                                        .GetQuery()
                                                        .Where(obj => obj.IsDeleted == false)
-                                                       .Select(obj => new
+                                                       .Select(obj => new GuildSpecialRankRoleConfigurationData
                                                                       {
-                                                                          obj.Id,
-                                                                          obj.Description,
-                                                                          obj.Guild.DiscordServerId,
-                                                                          obj.DiscordRoleId,
+                                                                          Id = obj.Id,
+                                                                          Description = obj.Description,
+                                                                          DiscordServerId = obj.Guild.DiscordServerId,
+                                                                          DiscordRoleId = obj.DiscordRoleId,
                                                                           ChannelId = channels.Where(obj2 => obj2.GuildId == obj.GuildId
                                                                                                              && obj2.Type == GuildChannelConfigurationType.SpecialRankRankChange)
                                                                                               .Select(obj2 => (ulong?)obj2.DiscordChannelId)
@@ -153,9 +146,9 @@ public class GuildSpecialRankPointsJob : LocatedAsyncJob
                                                                                      .Where(obj2 => obj2.Points > obj.RemoveThreshold)
                                                                                      .SelectMany(obj2 => obj2.User
                                                                                                              .DiscordAccounts
-                                                                                                             .Select(obj3 => new
+                                                                                                             .Select(obj3 => new GuildSpecialRankUserData
                                                                                                                              {
-                                                                                                                                 obj3.Id,
+                                                                                                                                 Id = obj3.Id,
                                                                                                                                  IsGrantRole = obj2.Points > obj.GrantThreshold
                                                                                                                              })),
                                                                           IgnoreRoles = obj.GuildSpecialRankIgnoreRoleAssignments
@@ -172,21 +165,11 @@ public class GuildSpecialRankPointsJob : LocatedAsyncJob
                     {
                         foreach (var user in users)
                         {
-                            if (configuration.IgnoreRoles.Any(obj => user.RoleIds.Any(obj2 => obj2 == obj)) == false)
-                            {
-                                var isRoleAssigned = user.RoleIds.Any(obj => obj == configuration.DiscordRoleId);
+                            var isGrant = GuildSpecialRankEvaluator.IsRoleToBeGranted(configuration, user.Id, user.RoleIds);
 
-                                if (isRoleAssigned)
-                                {
-                                    if (configuration.Users.Any(obj => obj.Id == user.Id) == false)
-                                    {
-                                        actions.Add((false, user, configuration.DiscordRoleId));
-                                    }
-                                }
-                                else if (configuration.Users.FirstOrDefault(obj => obj.Id == user.Id)?.IsGrantRole == true)
-                                {
-                                    actions.Add((true, user, configuration.DiscordRoleId));
-                                }
+                            if (isGrant != null)
+                            {
+                                actions.Add((isGrant.Value, user, configuration.DiscordRoleId));
                             }
                         }
                     }

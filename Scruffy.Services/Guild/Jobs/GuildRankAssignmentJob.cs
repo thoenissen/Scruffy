@@ -83,7 +83,7 @@ public class GuildRankAssignmentJob : LocatedAsyncJob
                                                                                           && obj2.GuildId == guildId
                                                                                           && obj2.IsFixedRank) == false)
                                           .GroupBy(obj => obj.UserId)
-                                          .Select(obj => new
+                                          .Select(obj => new GuildRankCandidateData
                                                          {
                                                              UserId = obj.Key,
                                                              Points = obj.Sum(obj2 => obj2.Points),
@@ -102,36 +102,24 @@ public class GuildRankAssignmentJob : LocatedAsyncJob
             var ranks = _repositoryFactory.GetRepository<GuildRankRepository>()
                                           .GetQuery()
                                           .Where(obj => obj.GuildId == guildId)
-                                          .Select(obj => new
+                                          .Select(obj => new GuildRankQuotaData
                                                          {
-                                                             obj.Id,
-                                                             obj.Order,
-                                                             obj.Percentage
+                                                             Id = obj.Id,
+                                                             Order = obj.Order,
+                                                             Percentage = obj.Percentage
                                                          })
                                           .OrderByDescending(obj => obj.Order)
                                           .ToList();
 
-            var ranksStack = new Stack<GuildRankAssignmentData>(ranks.Select(obj => new GuildRankAssignmentData
-                                                                                    {
-                                                                                        RankId = obj.Id,
-                                                                                        Order = obj.Order,
-                                                                                        Slots = (int)Math.Round(obj.Percentage * users.Count, MidpointRounding.AwayFromZero)
-                                                                                    }));
+            var distribution = new GuildRankDistribution(ranks, users.Count);
 
             var inactiveRankId = ranks.OrderByDescending(obj2 => obj2.Order)
                                       .Select(obj2 => obj2.Id)
                                       .FirstOrDefault();
 
-            var currentAssignment = ranksStack.Peek();
-
             foreach (var user in users)
             {
-                if (currentAssignment.Slots <= 0
-                    && ranks.Count > 0)
-                {
-                    currentAssignment = ranksStack.Pop();
-                    currentAssignment = ranksStack.Peek();
-                }
+                var currentAssignment = distribution.TakeSlot();
 
                 if (user.CurrentRankId != currentAssignment.RankId
                     && (user.CurrentRankAssignment == null
@@ -158,29 +146,7 @@ public class GuildRankAssignmentJob : LocatedAsyncJob
 
                                                             if (isAssignmentAllowed)
                                                             {
-                                                                var oldRank = ranks.FirstOrDefault(obj2 => obj2.Id == user.CurrentRankId);
-
-                                                                if (oldRank == null)
-                                                                {
-                                                                    obj.RankId = ranks.OrderByDescending(obj2 => obj2.Order)
-                                                                                      .Select(obj2 => obj2.Id)
-                                                                                      .FirstOrDefault();
-                                                                }
-                                                                else if (Math.Abs(oldRank.Order - currentAssignment.Order) > 1)
-                                                                {
-                                                                    var nextOrder = currentAssignment.Order > oldRank.Order
-                                                                                        ? oldRank.Order + 1
-                                                                                        : oldRank.Order - 1;
-
-                                                                    obj.RankId = ranks.Where(obj2 => obj2.Order == nextOrder)
-                                                                                      .Select(obj2 => obj2.Id)
-                                                                                      .FirstOrDefault();
-                                                                }
-                                                                else
-                                                                {
-                                                                    obj.RankId = currentAssignment.RankId;
-                                                                }
-
+                                                                obj.RankId = distribution.GetNextRankId(user.CurrentRankId, currentAssignment);
                                                                 obj.TimeStamp = DateTime.Now;
                                                             }
                                                         }) == false)
@@ -188,8 +154,6 @@ public class GuildRankAssignmentJob : LocatedAsyncJob
                         LoggingService.AddServiceLogEntry(Data.Enumerations.General.LogEntryLevel.Error, nameof(GuildRankAssignmentJob), "Assignment failed", null, _repositoryFactory.LastError);
                     }
                 }
-
-                --currentAssignment.Slots;
             }
 
             var rankAssignmentQuery = _repositoryFactory.GetRepository<GuildRankAssignmentRepository>()
