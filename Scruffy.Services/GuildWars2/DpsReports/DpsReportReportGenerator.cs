@@ -285,31 +285,7 @@ public class DpsReportReportGenerator : LocatedServiceBase
 
         if (player != null)
         {
-            var alacrityBuff = player.GroupBuffs?.FirstOrDefault(buff => buff.Id == AlacrityId)?.BuffData;
-
-            if (alacrityBuff?.Count > 0
-                && alacrityBuff[0].Generation > 15.0D)
-            {
-                statistics.Alacrity = alacrityBuff[0].Generation;
-
-                statistics.PlayerRole = player.Healing > 0
-                                            ? "Alacrity Healer"
-                                            : "Alacrity DPS";
-            }
-            else
-            {
-                var quicknessBuff = player.GroupBuffs?.FirstOrDefault(buff => buff.Id == QuicknessId)?.BuffData;
-
-                if (quicknessBuff?.Count > 0
-                    && quicknessBuff[0].Generation > 15.0D)
-                {
-                    statistics.Quickness = quicknessBuff[0].Generation;
-
-                    statistics.PlayerRole = player.Healing > 0
-                                                ? "Quickness Healer"
-                                                : "Quickness DPS";
-                }
-            }
+            SetBoonStatistics(statistics, player);
 
             if (player.Healing == 0)
             {
@@ -320,6 +296,51 @@ public class DpsReportReportGenerator : LocatedServiceBase
         statistics.PlayerRole ??= "DPS";
 
         return statistics;
+    }
+
+    /// <summary>
+    /// Sets the boon statistics and the resulting role of a player who provides alacrity or quickness
+    /// </summary>
+    /// <param name="statistics">Personal statistics</param>
+    /// <param name="player">Player</param>
+    private void SetBoonStatistics(PersonalStatistics statistics, JsonPlayer player)
+    {
+        var alacrity = GetRelevantGeneration(player, AlacrityId);
+
+        if (alacrity != null)
+        {
+            statistics.Alacrity = alacrity;
+            statistics.PlayerRole = player.Healing > 0
+                                        ? "Alacrity Healer"
+                                        : "Alacrity DPS";
+
+            return;
+        }
+
+        var quickness = GetRelevantGeneration(player, QuicknessId);
+
+        if (quickness != null)
+        {
+            statistics.Quickness = quickness;
+            statistics.PlayerRole = player.Healing > 0
+                                        ? "Quickness Healer"
+                                        : "Quickness DPS";
+        }
+    }
+
+    /// <summary>
+    /// Gets the group generation of a buff, if it is high enough to define the role of the player
+    /// </summary>
+    /// <param name="player">Player</param>
+    /// <param name="buffId">Buff ID</param>
+    /// <returns>Generation or <see langword="null"/> if it is not relevant</returns>
+    private double? GetRelevantGeneration(JsonPlayer player, int buffId)
+    {
+        var buff = player.GroupBuffs?.FirstOrDefault(buff => buff.Id == buffId)?.BuffData;
+
+        return buff?.Count > 0 && buff[0].Generation > 15.0D
+                   ? buff[0].Generation
+                   : null;
     }
 
     /// <summary>

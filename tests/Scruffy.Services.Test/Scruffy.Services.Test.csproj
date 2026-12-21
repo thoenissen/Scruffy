@@ -13,6 +13,11 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
+    <Reference Include="GW2EIDPSReport">
+      <HintPath>..\..\libs\GW2EIDPSReport.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\Scruffy.Services\Scruffy.Services.csproj" />
   </ItemGroup>
 </Project>
