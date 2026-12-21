@@ -190,6 +190,38 @@ public class RaidAdminSlashCommandModule : SlashCommandModuleBase
 
     #endregion // Commands
 
+    #region Methods
+
+    /// <summary>
+    /// Assigns the choices of the raid appointments or experience levels to the matching parameter of a sub command
+    /// </summary>
+    /// <param name="command">Sub command</param>
+    /// <param name="appointmentChoices">Choices of the raid appointments</param>
+    /// <param name="levelChoices">Choices of the experience levels</param>
+    private static void AssignChoices(ApplicationCommandOptionProperties command, List<ApplicationCommandOptionChoiceProperties> appointmentChoices, List<ApplicationCommandOptionChoiceProperties> levelChoices)
+    {
+        if (command.Name is "commit"
+                         or "set-template"
+                         or "set-group-count"
+                         or "join-user"
+                         or "leave-user")
+        {
+            foreach (var parameter in command.Options.Where(obj => obj.Name == "name"))
+            {
+                parameter.Choices = appointmentChoices;
+            }
+        }
+        else if (command.Name is "set-experience-level")
+        {
+            foreach (var parameter in command.Options.Where(obj => obj.Name == "role"))
+            {
+                parameter.Choices = levelChoices;
+            }
+        }
+    }
+
+    #endregion // Methods
+
     #region SlashCommandModuleBase
 
     /// <inheritdoc/>
@@ -240,24 +272,7 @@ public class RaidAdminSlashCommandModule : SlashCommandModuleBase
                                {
                                    foreach (var option in obj.Options.Value)
                                    {
-                                       if (option.Name is "commit"
-                                                       or "set-template"
-                                                       or "set-group-count"
-                                                       or "join-user"
-                                                       or "leave-user")
-                                       {
-                                           foreach (var innerOption in option.Options.Where(obj2 => obj2.Name == "name"))
-                                           {
-                                               innerOption.Choices = appointmentChoices;
-                                           }
-                                       }
-                                       else if (option.Name is "set-experience-level")
-                                       {
-                                           foreach (var innerOption in option.Options.Where(obj2 => obj2.Name == "role"))
-                                           {
-                                               innerOption.Choices = levelChoices;
-                                           }
-                                       }
+                                       AssignChoices(option, appointmentChoices, levelChoices);
                                    }
                                }
 
