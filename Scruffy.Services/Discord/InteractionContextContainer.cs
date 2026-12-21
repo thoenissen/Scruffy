@@ -150,6 +150,88 @@ public sealed class InteractionContextContainer : IInteractionContext, IRouteMat
         }
     }
 
+    /// <summary>
+    /// Replaces the content of an existing message
+    /// </summary>
+    /// <param name="properties">Properties of the message</param>
+    /// <param name="text">Text</param>
+    /// <param name="embed">Embed</param>
+    /// <param name="allowedMentions">Allowed mentions</param>
+    /// <param name="components">Components</param>
+    /// <param name="embeds">Embeds</param>
+    /// <param name="attachments">Attachments</param>
+    private static void ReplaceContent(MessageProperties properties, string text, Embed embed, AllowedMentions allowedMentions, MessageComponent components, Embed[] embeds, IEnumerable<FileAttachment> attachments)
+    {
+        if (text != null
+            || embed != null)
+        {
+            properties.Content = text;
+            properties.Embed = embed;
+        }
+        else if (components == null
+                 || components.Components.Any(component => component.Type == ComponentType.Container) == false)
+        {
+            properties.Content = "\u200b";
+        }
+
+        properties.AllowedMentions = allowedMentions;
+        properties.Components = components;
+        properties.Embeds = embeds;
+        properties.Attachments = new Optional<IEnumerable<FileAttachment>>(attachments ?? []);
+    }
+
+    /// <summary>
+    /// Sends the first response to the interaction
+    /// </summary>
+    /// <param name="text">Text</param>
+    /// <param name="embeds">Embeds</param>
+    /// <param name="isTTS">Is the text read aloud?</param>
+    /// <param name="ephemeral">Is the message only visible to the user?</param>
+    /// <param name="allowedMentions">Allowed mentions</param>
+    /// <param name="components">Components</param>
+    /// <param name="embed">Embed</param>
+    /// <param name="options">Request options</param>
+    /// <param name="attachments">Attachments</param>
+    /// <returns>Original response of the interaction</returns>
+    private async Task<IUserMessage> RespondAsync(string text, Embed[] embeds, bool isTTS, bool ephemeral, AllowedMentions allowedMentions, MessageComponent components, Embed embed, RequestOptions options, IEnumerable<FileAttachment> attachments)
+    {
+        if (attachments == null)
+        {
+            await _interaction.RespondAsync(text, embeds, isTTS, ephemeral, allowedMentions, components, embed, options)
+                              .ConfigureAwait(false);
+        }
+        else
+        {
+            await _interaction.RespondWithFilesAsync(attachments, text, embeds, isTTS, ephemeral, allowedMentions, components, embed, options)
+                              .ConfigureAwait(false);
+        }
+
+        return await _interaction.GetOriginalResponseAsync()
+                                 .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Sends a followup message to the interaction
+    /// </summary>
+    /// <param name="text">Text</param>
+    /// <param name="embeds">Embeds</param>
+    /// <param name="isTTS">Is the text read aloud?</param>
+    /// <param name="ephemeral">Is the message only visible to the user?</param>
+    /// <param name="allowedMentions">Allowed mentions</param>
+    /// <param name="components">Components</param>
+    /// <param name="embed">Embed</param>
+    /// <param name="options">Request options</param>
+    /// <param name="attachments">Attachments</param>
+    /// <returns>Followup message</returns>
+    private async Task<IUserMessage> FollowupAsync(string text, Embed[] embeds, bool isTTS, bool ephemeral, AllowedMentions allowedMentions, MessageComponent components, Embed embed, RequestOptions options, IEnumerable<FileAttachment> attachments)
+    {
+        return attachments == null
+                   ? await _interaction.FollowupAsync(text, embeds, isTTS, ephemeral, allowedMentions, components, embed, options)
+                                       .ConfigureAwait(false)
+                   : await _interaction.FollowupWithFilesAsync(attachments, text, embeds, isTTS, ephemeral, allowedMentions, components, embed, options)
+                                       .ConfigureAwait(false);
+    }
+
     #endregion // Methods
 
     #region IContextContainer
@@ -248,30 +330,14 @@ public sealed class InteractionContextContainer : IInteractionContext, IRouteMat
 
                 if (_interaction.HasResponded == false)
                 {
-                    if (attachments == null)
-                    {
-                        await _interaction.RespondAsync(text, embeds, isTTS, ephemeral, allowedMentions, components, embed, options)
-                                          .ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        await _interaction.RespondWithFilesAsync(attachments, text, embeds, isTTS, ephemeral, allowedMentions, components, embed, options)
-                                          .ConfigureAwait(false);
-                    }
-
-                    return await _interaction.GetOriginalResponseAsync()
-                                             .ConfigureAwait(false);
+                    return await RespondAsync(text, embeds, isTTS, ephemeral, allowedMentions, components, embed, options, attachments).ConfigureAwait(false);
                 }
 
                 if (_interaction is IComponentInteraction)
                 {
                     if (_firstFollowup == null)
                     {
-                        _firstFollowup = attachments == null
-                                             ? await _interaction.FollowupAsync(text, embeds, isTTS, ephemeral, allowedMentions, components, embed, options)
-                                                                 .ConfigureAwait(false)
-                                             : await _interaction.FollowupWithFilesAsync(attachments, text, embeds, isTTS, ephemeral, allowedMentions, components, embed, options)
-                                                                 .ConfigureAwait(false);
+                        _firstFollowup = await FollowupAsync(text, embeds, isTTS, ephemeral, allowedMentions, components, embed, options, attachments).ConfigureAwait(false);
                     }
                     else
                     {
@@ -290,28 +356,7 @@ public sealed class InteractionContextContainer : IInteractionContext, IRouteMat
                     return _firstFollowup;
                 }
 
-                return await _interaction.ModifyOriginalResponseAsync(obj =>
-                                                                      {
-                                                                          if (text == null
-                                                                              && embed == null)
-                                                                          {
-                                                                              if (components == null
-                                                                                  || components.Components.Any(component => component.Type == ComponentType.Container) == false)
-                                                                              {
-                                                                                  obj.Content = "\u200b";
-                                                                              }
-                                                                          }
-                                                                          else
-                                                                          {
-                                                                              obj.Content = text;
-                                                                              obj.Embed = embed;
-                                                                          }
-
-                                                                          obj.AllowedMentions = allowedMentions;
-                                                                          obj.Components = components;
-                                                                          obj.Embeds = embeds;
-                                                                          obj.Attachments = new Optional<IEnumerable<FileAttachment>>(attachments ?? []);
-                                                                      })
+                return await _interaction.ModifyOriginalResponseAsync(obj => ReplaceContent(obj, text, embed, allowedMentions, components, embeds, attachments))
                                          .ConfigureAwait(false);
             }
 
@@ -345,19 +390,7 @@ public sealed class InteractionContextContainer : IInteractionContext, IRouteMat
                         throw new NotSupportedException();
                     }
 
-                    if (attachments == null)
-                    {
-                        await _interaction.RespondAsync(text, embeds, isTTS, ephemeral, allowedMentions, components, embed, options)
-                                          .ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        await _interaction.RespondWithFilesAsync(attachments, text, embeds, isTTS, ephemeral, allowedMentions, components, embed, options)
-                                          .ConfigureAwait(false);
-                    }
-
-                    _originalResponse = await _interaction.GetOriginalResponseAsync()
-                                                          .ConfigureAwait(false);
+                    _originalResponse = await RespondAsync(text, embeds, isTTS, ephemeral, allowedMentions, components, embed, options, attachments).ConfigureAwait(false);
 
                     return _originalResponse;
                 }
@@ -368,38 +401,13 @@ public sealed class InteractionContextContainer : IInteractionContext, IRouteMat
 
                     _deferMessage = null;
 
-                    await deferMessage.ModifyAsync(obj =>
-                                                   {
-                                                       if (text == null
-                                                           && embed == null)
-                                                       {
-                                                           if (components == null
-                                                               || components.Components.Any(component => component.Type == ComponentType.Container) == false)
-                                                           {
-                                                               obj.Content = "\u200b";
-                                                           }
-                                                       }
-                                                       else
-                                                       {
-                                                           obj.Content = text;
-                                                           obj.Embed = embed;
-                                                       }
-
-                                                       obj.AllowedMentions = allowedMentions;
-                                                       obj.Components = components;
-                                                       obj.Embeds = embeds;
-                                                       obj.Attachments = new Optional<IEnumerable<FileAttachment>>(attachments ?? []);
-                                                   })
+                    await deferMessage.ModifyAsync(obj => ReplaceContent(obj, text, embed, allowedMentions, components, embeds, attachments))
                                       .ConfigureAwait(false);
 
                     return deferMessage;
                 }
 
-                return attachments == null
-                           ? await _interaction.FollowupAsync(text, embeds, isTTS, ephemeral, allowedMentions, components, embed, options)
-                                               .ConfigureAwait(false)
-                           : await _interaction.FollowupWithFilesAsync(attachments, text, embeds, isTTS, ephemeral, allowedMentions, components, embed, options)
-                                               .ConfigureAwait(false);
+                return await FollowupAsync(text, embeds, isTTS, ephemeral, allowedMentions, components, embed, options, attachments).ConfigureAwait(false);
             }
 
             return attachments == null
