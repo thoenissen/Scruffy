@@ -4,6 +4,7 @@ using Discord.WebSocket;
 using Scruffy.Data.Entity;
 using Scruffy.Data.Entity.Repositories.Discord;
 using Scruffy.Data.Entity.Repositories.LookingForGroup;
+using Scruffy.Data.Services.LookingForGroup;
 using Scruffy.Services.Core;
 using Scruffy.Services.Core.Localization;
 using Scruffy.Services.Discord;
@@ -57,163 +58,194 @@ public class LookingForGroupMessageService : LocatedServiceBase
     /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
     public async Task RefreshMessage(int appointmentId)
     {
+        var appointmentData = GetAppointment(appointmentId);
+
+        if (appointmentData == null)
+        {
+            return;
+        }
+
+        var channel = await _discordClient.GetChannelAsync(appointmentData.ChannelId)
+                                          .ConfigureAwait(false);
+
+        if (channel is not ITextChannel textChannel)
+        {
+            return;
+        }
+
+        var message = await textChannel.GetMessageAsync(appointmentData.MessageId)
+                                       .ConfigureAwait(false);
+
+        if (message is not IUserMessage userMessage)
+        {
+            return;
+        }
+
+        var embedBuilder = CreateEmbed(appointmentData);
+        var componentsBuilder = CreateComponents(appointmentId, textChannel.GuildId, appointmentData.ThreadId);
+
+        await userMessage.ModifyAsync(obj =>
+                                      {
+                                          obj.Content = string.Empty;
+                                          obj.Embed = embedBuilder.Build();
+                                          obj.Components = componentsBuilder.Build();
+                                      })
+                         .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Get an appointment
+    /// </summary>
+    /// <param name="appointmentId">Id of the appointment</param>
+    /// <returns>Appointment or <see langword="null"/> if it doesn't exist</returns>
+    private LookingForGroupMessageData GetAppointment(int appointmentId)
+    {
         var discordAccountQuery = _repositoryFactory.GetRepository<DiscordAccountRepository>()
                                                     .GetQuery()
                                                     .Select(obj => obj);
 
-        var appointmentData = _repositoryFactory.GetRepository<LookingForGroupAppointmentRepository>()
-                                                .GetQuery()
-                                                .Where(obj => obj.Id == appointmentId)
-                                                .Select(obj => new
-                                                               {
-                                                                   obj.ChannelId,
-                                                                   obj.MessageId,
-                                                                   obj.Title,
-                                                                   obj.Description,
-                                                                   obj.ThreadId,
-                                                                   obj.Date,
-                                                                   obj.ParticipantCount,
-                                                                   Participants = obj.Participants
-                                                                                     .Select(obj2 => new
-                                                                                                     {
-                                                                                                         obj2.RegistrationTimeStamp,
-                                                                                                         UserId = discordAccountQuery.Where(obj3 => obj3.UserId == obj2.UserId)
-                                                                                                                                     .Select(obj3 => obj3.Id)
-                                                                                                                                     .FirstOrDefault()
-                                                                                                     })
-                                                                                     .ToList()
-                                                               })
-                                                .FirstOrDefault();
+        return _repositoryFactory.GetRepository<LookingForGroupAppointmentRepository>()
+                                 .GetQuery()
+                                 .Where(obj => obj.Id == appointmentId)
+                                 .Select(obj => new LookingForGroupMessageData
+                                                {
+                                                    ChannelId = obj.ChannelId,
+                                                    MessageId = obj.MessageId,
+                                                    Title = obj.Title,
+                                                    Description = obj.Description,
+                                                    ThreadId = obj.ThreadId,
+                                                    Date = obj.Date,
+                                                    ParticipantCount = obj.ParticipantCount,
+                                                    Participants = obj.Participants
+                                                                      .Select(obj2 => new LookingForGroupMessageParticipantData
+                                                                                      {
+                                                                                          RegistrationTimeStamp = obj2.RegistrationTimeStamp,
+                                                                                          UserId = discordAccountQuery.Where(obj3 => obj3.UserId == obj2.UserId)
+                                                                                                                      .Select(obj3 => obj3.Id)
+                                                                                                                      .FirstOrDefault()
+                                                                                      })
+                                                                      .ToList()
+                                                })
+                                 .FirstOrDefault();
+    }
 
-        if (appointmentData != null)
+    /// <summary>
+    /// Create the embed
+    /// </summary>
+    /// <param name="appointmentData">Appointment</param>
+    /// <returns>Embed builder</returns>
+    private EmbedBuilder CreateEmbed(LookingForGroupMessageData appointmentData)
+    {
+        var embedBuilder = new EmbedBuilder().WithTitle($"LFG: {appointmentData.Title}")
+                                             .WithFooter("Scruffy", "https://cdn.discordapp.com/app-icons/838381119585648650/823930922cbe1e5a9fa8552ed4b2a392.png?size=64")
+                                             .WithColor(Color.Green)
+                                             .WithTimestamp(DateTime.Now)
+                                             .WithThumbnailUrl("https://cdn.discordapp.com/attachments/982003562462724186/1018981799759716432/unknown.png");
+
+        if (string.IsNullOrWhiteSpace(appointmentData.Description) == false)
         {
-            var channel = await _discordClient.GetChannelAsync(appointmentData.ChannelId)
-                                              .ConfigureAwait(false);
-
-            if (channel is ITextChannel textChannel)
-            {
-                var message = await textChannel.GetMessageAsync(appointmentData.MessageId)
-                                               .ConfigureAwait(false);
-
-                if (message is IUserMessage userMessage)
-                {
-                    var embedBuilder = new EmbedBuilder().WithTitle($"LFG: {appointmentData.Title}")
-                                                         .WithFooter("Scruffy", "https://cdn.discordapp.com/app-icons/838381119585648650/823930922cbe1e5a9fa8552ed4b2a392.png?size=64")
-                                                         .WithColor(Color.Green)
-                                                         .WithTimestamp(DateTime.Now)
-                                                         .WithThumbnailUrl("https://cdn.discordapp.com/attachments/982003562462724186/1018981799759716432/unknown.png");
-
-                    if (string.IsNullOrWhiteSpace(appointmentData.Description) == false)
-                    {
-                        embedBuilder.WithDescription(appointmentData.Description);
-                    }
-
-                    if (appointmentData.Date != null)
-                    {
-                        embedBuilder.AddField(LocalizationGroup.GetText("Date", "Date"),
-                                              $"<t:{new DateTimeOffset(appointmentData.Date.Value).ToUnixTimeSeconds()}:f> (<t:{new DateTimeOffset(appointmentData.Date.Value).ToUnixTimeSeconds()}:R>)");
-                    }
-
-                    var participantCounter = 0;
-                    var participantsBuilder = new StringBuilder();
-
-                    var participants = appointmentData.Participants.OrderBy(obj => obj.RegistrationTimeStamp).AsEnumerable();
-
-                    if (appointmentData.ParticipantCount != null)
-                    {
-                        participants = participants.Take(appointmentData.ParticipantCount.Value);
-                    }
-
-                    foreach (var participant in participants)
-                    {
-                        var line = $"> {_discordClient.GetUser(participant.UserId).Mention}";
-
-                        if (participantCounter > 0
-                            && participantCounter % 10 == 0)
-                        {
-                            embedBuilder.AddField(GetParticipantTitle(participantCounter == 10, appointmentData.Participants.Count, appointmentData.ParticipantCount), participantsBuilder.ToString(), true);
-
-                            participantsBuilder = new StringBuilder();
-                        }
-
-                        participantsBuilder.AppendLine(line);
-                        participantCounter++;
-                    }
-
-                    if (participantsBuilder.Length == 0)
-                    {
-                        participantsBuilder.Append(">  \u200b");
-                    }
-
-                    embedBuilder.AddField(GetParticipantTitle(participantCounter < 10, appointmentData.Participants.Count, appointmentData.ParticipantCount), participantsBuilder.ToString(), true);
-
-                    if (appointmentData.ParticipantCount != null
-                        && appointmentData.Participants.Count > appointmentData.ParticipantCount)
-                    {
-                        participants = appointmentData.Participants
-                                                      .OrderBy(participant => participant.RegistrationTimeStamp)
-                                                      .Skip(appointmentData.ParticipantCount.Value);
-
-                        participantCounter = 0;
-                        participantsBuilder = new StringBuilder();
-
-                        foreach (var participant in participants)
-                        {
-                            var line = $"> {_discordClient.GetUser(participant.UserId).Mention}";
-
-                            if (participantCounter > 0
-                                && participantCounter % 10 == 0)
-                            {
-                                embedBuilder.AddField(GetSubstitutesBenchTitle(participantCounter == 10), participantsBuilder.ToString(), participantCounter != 10);
-
-                                participantsBuilder = new StringBuilder();
-                            }
-
-                            participantsBuilder.AppendLine(line);
-                            participantCounter++;
-                        }
-
-                        if (participantsBuilder.Length == 0)
-                        {
-                            participantsBuilder.Append(">  \u200b");
-                        }
-
-                        embedBuilder.AddField(GetSubstitutesBenchTitle(participantCounter < 10), participantsBuilder.ToString(), participantCounter > 10);
-                    }
-
-                    var componentsBuilder = new ComponentBuilder();
-
-                    componentsBuilder.WithButton(LocalizationGroup.GetText("Join", "Join"),
-                                                 InteractivityService.GetPermanentCustomId("lfg", "join", appointmentId.ToString()),
-                                                 ButtonStyle.Secondary,
-                                                 DiscordEmoteService.GetCheckEmote(_discordClient));
-                    componentsBuilder.WithButton(LocalizationGroup.GetText("Leave", "Leave"),
-                                                 InteractivityService.GetPermanentCustomId("lfg", "leave", appointmentId.ToString()),
-                                                 ButtonStyle.Secondary,
-                                                 DiscordEmoteService.GetCrossEmote(_discordClient));
-
-                    if (appointmentData.ThreadId is not null)
-                    {
-                        componentsBuilder.WithButton(LocalizationGroup.GetText("Thread", "Thread"),
-                                                     style: ButtonStyle.Link,
-                                                     url: $"https://discord.com/channels/{textChannel.GuildId}/{appointmentData.ThreadId}/");
-                    }
-
-                    componentsBuilder.WithButton(null,
-                                                 InteractivityService.GetPermanentCustomId("lfg", "configuration", appointmentId.ToString()),
-                                                 ButtonStyle.Secondary,
-                                                 new Emoji("⚙️"));
-
-                    await userMessage.ModifyAsync(obj =>
-                                                  {
-                                                      obj.Content = string.Empty;
-                                                      obj.Embed = embedBuilder.Build();
-                                                      obj.Components = componentsBuilder.Build();
-                                                  })
-                                     .ConfigureAwait(false);
-                }
-            }
+            embedBuilder.WithDescription(appointmentData.Description);
         }
+
+        if (appointmentData.Date != null)
+        {
+            embedBuilder.AddField(LocalizationGroup.GetText("Date", "Date"),
+                                  $"<t:{new DateTimeOffset(appointmentData.Date.Value).ToUnixTimeSeconds()}:f> (<t:{new DateTimeOffset(appointmentData.Date.Value).ToUnixTimeSeconds()}:R>)");
+        }
+
+        var registrationCount = appointmentData.Participants.Count;
+        var userIds = appointmentData.Participants
+                                     .OrderBy(obj => obj.RegistrationTimeStamp)
+                                     .Select(obj => obj.UserId)
+                                     .ToList();
+
+        AddUserFields(embedBuilder,
+                      userIds.Take(appointmentData.ParticipantCount ?? userIds.Count),
+                      isFirstField => GetParticipantTitle(isFirstField, registrationCount, appointmentData.ParticipantCount),
+                      true);
+
+        if (registrationCount > appointmentData.ParticipantCount)
+        {
+            AddUserFields(embedBuilder,
+                          userIds.Skip(appointmentData.ParticipantCount.Value),
+                          GetSubstitutesBenchTitle,
+                          false);
+        }
+
+        return embedBuilder;
+    }
+
+    /// <summary>
+    /// Add users in fields of ten
+    /// </summary>
+    /// <param name="embedBuilder">Embed builder</param>
+    /// <param name="userIds">Discord ids of the users</param>
+    /// <param name="getTitle">Function to get the title of a field, depending on whether it is the first field</param>
+    /// <param name="isFirstFieldInline">Is the first field inline? The following fields always are.</param>
+    private void AddUserFields(EmbedBuilder embedBuilder, IEnumerable<ulong> userIds, Func<bool, string> getTitle, bool isFirstFieldInline)
+    {
+        const int usersPerField = 10;
+
+        var userCounter = 0;
+        var usersBuilder = new StringBuilder();
+
+        foreach (var userId in userIds)
+        {
+            var line = $"> {_discordClient.GetUser(userId).Mention}";
+
+            if (userCounter > 0
+                && userCounter % usersPerField == 0)
+            {
+                embedBuilder.AddField(getTitle(userCounter == usersPerField), usersBuilder.ToString(), isFirstFieldInline || userCounter != usersPerField);
+
+                usersBuilder.Clear();
+            }
+
+            usersBuilder.AppendLine(line);
+            userCounter++;
+        }
+
+        if (usersBuilder.Length == 0)
+        {
+            usersBuilder.Append(">  \u200b");
+        }
+
+        embedBuilder.AddField(getTitle(userCounter < usersPerField), usersBuilder.ToString(), isFirstFieldInline || userCounter > usersPerField);
+    }
+
+    /// <summary>
+    /// Create the components
+    /// </summary>
+    /// <param name="appointmentId">Id of the appointment</param>
+    /// <param name="serverId">Id of the server</param>
+    /// <param name="threadId">Id of the thread</param>
+    /// <returns>Component builder</returns>
+    private ComponentBuilder CreateComponents(int appointmentId, ulong serverId, ulong? threadId)
+    {
+        var componentsBuilder = new ComponentBuilder();
+
+        componentsBuilder.WithButton(LocalizationGroup.GetText("Join", "Join"),
+                                     InteractivityService.GetPermanentCustomId("lfg", "join", appointmentId.ToString()),
+                                     ButtonStyle.Secondary,
+                                     DiscordEmoteService.GetCheckEmote(_discordClient));
+        componentsBuilder.WithButton(LocalizationGroup.GetText("Leave", "Leave"),
+                                     InteractivityService.GetPermanentCustomId("lfg", "leave", appointmentId.ToString()),
+                                     ButtonStyle.Secondary,
+                                     DiscordEmoteService.GetCrossEmote(_discordClient));
+
+        if (threadId is not null)
+        {
+            componentsBuilder.WithButton(LocalizationGroup.GetText("Thread", "Thread"),
+                                         style: ButtonStyle.Link,
+                                         url: $"https://discord.com/channels/{serverId}/{threadId}/");
+        }
+
+        componentsBuilder.WithButton(null,
+                                     InteractivityService.GetPermanentCustomId("lfg", "configuration", appointmentId.ToString()),
+                                     ButtonStyle.Secondary,
+                                     new Emoji("⚙️"));
+
+        return componentsBuilder;
     }
 
     /// <summary>
