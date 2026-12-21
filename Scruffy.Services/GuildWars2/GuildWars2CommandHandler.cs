@@ -479,6 +479,24 @@ public class GuildWars2CommandHandler : LocatedServiceBase
     }
 
     /// <summary>
+    /// Builds the line of a Wizard's Vault listing
+    /// </summary>
+    /// <param name="listing">Listing</param>
+    /// <param name="itemName">Item name</param>
+    /// <returns>Line</returns>
+    private static string BuildWizardVaultLine(WizardVaultListing listing, string itemName)
+    {
+        if (listing.PurchaseLimit == null)
+        {
+            return $"> ∞x {itemName} ({listing.Cost} {DiscordEmoteService.GetAstralAcclaim()})";
+        }
+
+        var remaining = Math.Max(0, listing.PurchaseLimit.Value - (listing.Purchased ?? 0));
+
+        return $"> {remaining}x {itemName} [{listing.Cost * remaining} {DiscordEmoteService.GetAstralAcclaim()}]";
+    }
+
+    /// <summary>
     /// Sends Wizard's Vault embeds
     /// </summary>
     /// <param name="context">Context</param>
@@ -492,48 +510,7 @@ public class GuildWars2CommandHandler : LocatedServiceBase
         var totalCost = listings.Where(item => item.PurchaseLimit != null)
                                 .Sum(item => Math.Max(0, item.PurchaseLimit.Value - (item.Purchased ?? 0)) * item.Cost);
         var itemNames = items.ToDictionary(item => item.Id, item => item.Name);
-        var fields = new List<EmbedFieldBuilder>();
-
-        foreach (var group in listings.GroupBy(item => item.Type))
-        {
-            var fieldValue = new StringBuilder();
-            var fieldIndex = 1;
-
-            foreach (var listing in group)
-            {
-                var itemName = itemNames.TryGetValue(listing.ItemId, out var name)
-                                   ? name
-                                   : LocalizationGroup.GetText("UnknownWizardVaultItem", "Unknown item");
-
-                string line;
-
-                if (listing.PurchaseLimit == null)
-                {
-                    line = $"> ∞x {itemName} ({listing.Cost} {DiscordEmoteService.GetAstralAcclaim()})";
-                }
-                else
-                {
-                    var remaining = Math.Max(0, listing.PurchaseLimit.Value - (listing.Purchased ?? 0));
-
-                    line = $"> {remaining}x {itemName} [{listing.Cost * remaining} {DiscordEmoteService.GetAstralAcclaim()}]";
-                }
-
-                if (fieldValue.Length + line.Length + 2 > 1_000)
-                {
-                    fields.Add(new EmbedFieldBuilder().WithName($"{group.Key} {fieldIndex++}")
-                                                      .WithValue(fieldValue.ToString()));
-                    fieldValue.Clear();
-                }
-
-                fieldValue.AppendLine(line);
-            }
-
-            if (fieldValue.Length > 0)
-            {
-                fields.Add(new EmbedFieldBuilder().WithName(fieldIndex == 1 ? group.Key : $"{group.Key} #{fieldIndex}")
-                                                  .WithValue(fieldValue.ToString()));
-            }
-        }
+        var fields = BuildWizardVaultFields(listings, itemNames);
 
         if (fields.Count == 0)
         {
@@ -560,6 +537,49 @@ public class GuildWars2CommandHandler : LocatedServiceBase
             await context.SendMessageAsync(embed: embed.Build())
                          .ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Builds the embed fields for Wizard's Vault listings
+    /// </summary>
+    /// <param name="listings">Listings</param>
+    /// <param name="itemNames">Item names by item ID</param>
+    /// <returns>Fields</returns>
+    private List<EmbedFieldBuilder> BuildWizardVaultFields(List<WizardVaultListing> listings, Dictionary<int, string> itemNames)
+    {
+        var fields = new List<EmbedFieldBuilder>();
+
+        foreach (var group in listings.GroupBy(item => item.Type))
+        {
+            var fieldValue = new StringBuilder();
+            var fieldIndex = 1;
+
+            foreach (var listing in group)
+            {
+                var itemName = itemNames.TryGetValue(listing.ItemId, out var name)
+                                   ? name
+                                   : LocalizationGroup.GetText("UnknownWizardVaultItem", "Unknown item");
+
+                var line = BuildWizardVaultLine(listing, itemName);
+
+                if (fieldValue.Length + line.Length + 2 > 1_000)
+                {
+                    fields.Add(new EmbedFieldBuilder().WithName($"{group.Key} {fieldIndex++}")
+                                                      .WithValue(fieldValue.ToString()));
+                    fieldValue.Clear();
+                }
+
+                fieldValue.AppendLine(line);
+            }
+
+            if (fieldValue.Length > 0)
+            {
+                fields.Add(new EmbedFieldBuilder().WithName(fieldIndex == 1 ? group.Key : $"{group.Key} #{fieldIndex}")
+                                                  .WithValue(fieldValue.ToString()));
+            }
+        }
+
+        return fields;
     }
 
     #endregion // Methods
