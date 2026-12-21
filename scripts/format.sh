@@ -40,4 +40,6 @@ cd "$(scruffy_repo_root)"
 export DOTNET_ROLL_FORWARD=LatestMajor
 
 dotnet tool restore > /dev/null
-dotnet tool run reihitsu-format -- ${options[@]+"${options[@]}"} "${paths[@]}"
+
+# Without --force, the formatter asks for confirmation above 25 files, which fails without a terminal
+dotnet tool run reihitsu-format -- --force ${options[@]+"${options[@]}"} "${paths[@]}"

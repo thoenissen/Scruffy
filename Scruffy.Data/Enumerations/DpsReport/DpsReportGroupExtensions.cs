@@ -66,7 +66,7 @@ public static class DpsReportGroupExtensions
                    DpsReportGroupLegacy.SilentSurf => "Silent Surf",
                    DpsReportGroupLegacy.LonelyTower => "Lonely Tower",
                    DpsReportGroupLegacy.Kinfall => "Kinfall",
-                   DpsReportGroupLegacy.SolitaryThrone  => "Solitary Throne",
+                   DpsReportGroupLegacy.SolitaryThrone => "Solitary Throne",
                    DpsReportGroupLegacy.IBSStrikes => "IBS Strikes",
                    DpsReportGroupLegacy.EoDStrikes => "EoD Strikes",
                    DpsReportGroupLegacy.SotOStrikes => "SotO Strikes",
