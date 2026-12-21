@@ -1,0 +1,47 @@
+name: "Feature"
+description: "A new or changed function"
+labels: ["type: enhancement"]
+
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Area"
+      options:
+        - "Discord bot"
+        - "WebApp"
+        - "Data / database"
+        - "Build / CI"
+        - "Other"
+    validations:
+      required: true
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: "Motivation"
+      description: "Which problem does this solve, and for whom?"
+    validations:
+      required: true
+
+  - type: textarea
+    id: behavior
+    attributes:
+      label: "Desired behavior"
+      description: "What should the user see and be able to do?"
+    validations:
+      required: true
+
+  - type: textarea
+    id: done
+    attributes:
+      label: "Done when"
+      description: "When is this finished? A short list of points that can be checked."
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: "Additional context"
+      description: "Links, screenshots, affected classes, or ideas for a solution."

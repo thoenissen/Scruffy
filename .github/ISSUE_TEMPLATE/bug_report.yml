@@ -1,0 +1,54 @@
+name: "Bug"
+description: "Something does not work as it should"
+labels: ["type: bug"]
+
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Area"
+      options:
+        - "Discord bot"
+        - "WebApp"
+        - "Data / database"
+        - "Build / CI"
+        - "Other"
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: "Actual behavior"
+      description: "What happens? Name the command or page."
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Expected behavior"
+      description: "What should happen instead?"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to reproduce"
+      description: "How can the problem be triggered? If you do not know, say when it occurred."
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: "Logs"
+      description: "Error messages or log entries. Remove tokens, API keys, and other personal data; issues are public."
+      render: text
+
+  - type: textarea
+    id: context
+    attributes:
+      label: "Additional context"
+      description: "Links, screenshots, affected classes, or ideas for a solution."
