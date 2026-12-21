@@ -49,40 +49,14 @@ public class ScruffyDbContext : IdentityDbContext<UserEntity, RoleEntity, long, 
 
     #endregion // Properties
 
-    #region DbContext
+    #region Methods
 
-    /// <inheritdoc/>
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    /// <summary>
+    /// Configure the core data entities
+    /// </summary>
+    /// <param name="modelBuilder">Model builder</param>
+    private static void ConfigureCoreData(ModelBuilder modelBuilder)
     {
-        if (_connectionString == null)
-        {
-            var connectionStringBuilder = new SqlConnectionStringBuilder
-                                          {
-                                              ApplicationName = "Scruffy.Bot",
-                                              DataSource = Environment.GetEnvironmentVariable("SCRUFFY_DB_DATA_SOURCE"),
-                                              InitialCatalog = Environment.GetEnvironmentVariable("SCRUFFY_DB_CATALOG"),
-                                              MultipleActiveResultSets = false,
-                                              IntegratedSecurity = false,
-                                              UserID = Environment.GetEnvironmentVariable("SCRUFFY_DB_USER"),
-                                              Password = Environment.GetEnvironmentVariable("SCRUFFY_DB_PASSWORD"),
-                                              TrustServerCertificate = true
-                                          };
-            _connectionString = connectionStringBuilder.ConnectionString;
-        }
-
-        optionsBuilder.UseSqlServer(ConnectionString);
-#if DEBUG
-        optionsBuilder.LogTo(message => System.Diagnostics.Debug.WriteLine(message));
-#endif
-        base.OnConfiguring(optionsBuilder);
-    }
-
-    /// <inheritdoc/>
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
-        base.OnModelCreating(modelBuilder);
-
-        // CoreData
         modelBuilder.Entity<CoreConfigurationEntity>();
         modelBuilder.Entity<UserEntity>()
                     .ToTable("Users");
@@ -111,8 +85,14 @@ public class ScruffyDbContext : IdentityDbContext<UserEntity, RoleEntity, long, 
                     .WithOne(obj => obj.User)
                     .HasForeignKey(obj => obj.UserId)
                     .IsRequired();
+    }
 
-        // Discord
+    /// <summary>
+    /// Configure the Discord entities
+    /// </summary>
+    /// <param name="modelBuilder">Model builder</param>
+    private static void ConfigureDiscord(ModelBuilder modelBuilder)
+    {
         modelBuilder.Entity<DiscordAccountEntity>();
         modelBuilder.Entity<BlockedDiscordChannelEntity>();
         modelBuilder.Entity<DiscordHistoricAccountRoleAssignmentEntity>();
@@ -160,11 +140,14 @@ public class ScruffyDbContext : IdentityDbContext<UserEntity, RoleEntity, long, 
                                        obj.ServerId,
                                        obj.ChannelId
                                    });
+    }
 
-        // General
-        modelBuilder.Entity<LogEntryEntity>();
-
-        // Raid
+    /// <summary>
+    /// Configure the raid entities
+    /// </summary>
+    /// <param name="modelBuilder">Model builder</param>
+    private static void ConfigureRaid(ModelBuilder modelBuilder)
+    {
         modelBuilder.Entity<RaidAppointmentEntity>();
         modelBuilder.Entity<RaidDayConfigurationEntity>();
         modelBuilder.Entity<RaidExperienceAssignmentEntity>();
@@ -249,12 +232,14 @@ public class ScruffyDbContext : IdentityDbContext<UserEntity, RoleEntity, long, 
                                        obj.AppointmentId,
                                        obj.GroupNumber
                                    });
+    }
 
-        // Reminder
-        modelBuilder.Entity<OneTimeReminderEntity>();
-        modelBuilder.Entity<WeeklyReminderEntity>();
-
-        // Calendar
+    /// <summary>
+    /// Configure the calendar entities
+    /// </summary>
+    /// <param name="modelBuilder">Model builder</param>
+    private static void ConfigureCalendar(ModelBuilder modelBuilder)
+    {
         modelBuilder.Entity<CalendarAppointmentEntity>();
         modelBuilder.Entity<CalendarAppointmentTemplateEntity>();
         modelBuilder.Entity<CalendarAppointmentScheduleEntity>();
@@ -281,8 +266,14 @@ public class ScruffyDbContext : IdentityDbContext<UserEntity, RoleEntity, long, 
                     .HasMany(obj => obj.CalendarAppointmentParticipants)
                     .WithOne(obj => obj.CalendarAppointment)
                     .HasForeignKey(obj => obj.AppointmentId);
+    }
 
-        // Guild
+    /// <summary>
+    /// Configure the guild entities
+    /// </summary>
+    /// <param name="modelBuilder">Model builder</param>
+    private static void ConfigureGuild(ModelBuilder modelBuilder)
+    {
         modelBuilder.Entity<GuildEntity>();
         modelBuilder.Entity<GuildLogEntryEntity>();
         modelBuilder.Entity<GuildSpecialRankConfigurationEntity>();
@@ -404,8 +395,14 @@ public class ScruffyDbContext : IdentityDbContext<UserEntity, RoleEntity, long, 
                                        obj.GuildId,
                                        obj.RoleId
                                    });
+    }
 
-        // Guild Wars 2
+    /// <summary>
+    /// Configure the Guild Wars 2 entities
+    /// </summary>
+    /// <param name="modelBuilder">Model builder</param>
+    private static void ConfigureGuildWars2(ModelBuilder modelBuilder)
+    {
         modelBuilder.Entity<GuildWarsAccountEntity>();
         modelBuilder.Entity<GuildWarsAccountDailyLoginCheckEntity>();
         modelBuilder.Entity<GuildWarsAccountAchievementEntity>();
@@ -426,6 +423,31 @@ public class ScruffyDbContext : IdentityDbContext<UserEntity, RoleEntity, long, 
         modelBuilder.Entity<GuildWarsCustomRecipeEntryEntity>();
         modelBuilder.Entity<GuildRankAssignmentEntity>();
 
+        ConfigureGuildWars2Accounts(modelBuilder);
+        ConfigureGuildWars2GameData(modelBuilder);
+
+        modelBuilder.Entity<GuildWarsGuildHistoricMemberEntity>()
+                    .HasKey(obj => new
+                                   {
+                                       obj.Date,
+                                       obj.GuildId,
+                                       obj.Name
+                                   });
+
+        modelBuilder.Entity<GuildRankAssignmentEntity>()
+                    .HasKey(obj => new
+                                   {
+                                       obj.GuildId,
+                                       obj.UserId
+                                   });
+    }
+
+    /// <summary>
+    /// Configure the Guild Wars 2 account entities
+    /// </summary>
+    /// <param name="modelBuilder">Model builder</param>
+    private static void ConfigureGuildWars2Accounts(ModelBuilder modelBuilder)
+    {
         modelBuilder.Entity<GuildWarsAccountDailyLoginCheckEntity>()
                     .HasKey(obj => new
                                    {
@@ -466,6 +488,36 @@ public class ScruffyDbContext : IdentityDbContext<UserEntity, RoleEntity, long, 
                                               obj.AchievementId
                                           });
 
+        modelBuilder.Entity<GuildWarsAccountRankingDataEntity>()
+                    .HasKey(obj => new
+                                   {
+                                       obj.AccountName,
+                                       obj.Date
+                                   });
+
+        modelBuilder.Entity<GuildWarsAccountRankingGuildDataEntity>()
+                    .HasKey(obj => new
+                                   {
+                                       obj.AccountName,
+                                       obj.GuildId,
+                                       obj.Date
+                                   });
+
+        modelBuilder.Entity<GuildWarsAccountHistoricCharacterEntity>()
+                    .HasKey(obj => new
+                                   {
+                                       obj.Date,
+                                       obj.AccountName,
+                                       obj.CharacterName
+                                   });
+    }
+
+    /// <summary>
+    /// Configure the Guild Wars 2 game data entities
+    /// </summary>
+    /// <param name="modelBuilder">Model builder</param>
+    private static void ConfigureGuildWars2GameData(ModelBuilder modelBuilder)
+    {
         modelBuilder.Entity<GuildWarsItemGuildUpgradeConversionEntity>()
                     .HasKey(obj => new
                                    {
@@ -508,51 +560,20 @@ public class ScruffyDbContext : IdentityDbContext<UserEntity, RoleEntity, long, 
                                        obj.Counter
                                    });
 
-        modelBuilder.Entity<GuildWarsGuildHistoricMemberEntity>()
-                    .HasKey(obj => new
-                                   {
-                                       obj.Date,
-                                       obj.GuildId,
-                                       obj.Name
-                                   });
-
-        modelBuilder.Entity<GuildWarsAccountRankingDataEntity>()
-                    .HasKey(obj => new
-                                   {
-                                       obj.AccountName,
-                                       obj.Date
-                                   });
-
-        modelBuilder.Entity<GuildWarsAccountRankingGuildDataEntity>()
-                    .HasKey(obj => new
-                                   {
-                                       obj.AccountName,
-                                       obj.GuildId,
-                                       obj.Date
-                                   });
-
-        modelBuilder.Entity<GuildWarsAccountHistoricCharacterEntity>()
-                    .HasKey(obj => new
-                                   {
-                                       obj.Date,
-                                       obj.AccountName,
-                                       obj.CharacterName
-                                   });
-
         modelBuilder.Entity<GuildWarsCustomRecipeEntryEntity>()
                     .HasKey(obj => new
                                    {
                                        obj.ItemId,
                                        obj.IngredientItemId
                                    });
+    }
 
-        modelBuilder.Entity<GuildRankAssignmentEntity>()
-                    .HasKey(obj => new
-                                   {
-                                       obj.GuildId,
-                                       obj.UserId
-                                   });
-
+    /// <summary>
+    /// Configure the DPS report entities
+    /// </summary>
+    /// <param name="modelBuilder">Model builder</param>
+    private static void ConfigureDpsReports(ModelBuilder modelBuilder)
+    {
         modelBuilder.Entity<UserDpsReportsConfigurationEntity>()
                     .HasKey(obj => new
                                    {
@@ -579,8 +600,14 @@ public class ScruffyDbContext : IdentityDbContext<UserEntity, RoleEntity, long, 
                                          obj.EncounterTime
                                      },
                               "IX_UserId_EncounterTime");
+    }
 
-        // Statistics
+    /// <summary>
+    /// Configure the statistics entities
+    /// </summary>
+    /// <param name="modelBuilder">Model builder</param>
+    private static void ConfigureStatistics(ModelBuilder modelBuilder)
+    {
         modelBuilder.Entity<DiscordMessageEntity>();
         modelBuilder.Entity<DiscordVoiceTimeSpanEntity>();
         modelBuilder.Entity<DiscordIgnoreChannelEntity>();
@@ -608,14 +635,14 @@ public class ScruffyDbContext : IdentityDbContext<UserEntity, RoleEntity, long, 
                                        ServerId = obj.DiscordServerId,
                                        ChannelId = obj.DiscordChannelId
                                    });
+    }
 
-        // Developer
-        modelBuilder.Entity<GitHubCommitEntity>();
-
-        modelBuilder.Entity<GitHubCommitEntity>()
-                    .HasKey(obj => obj.Sha);
-
-        // Web
+    /// <summary>
+    /// Configure the web entities
+    /// </summary>
+    /// <param name="modelBuilder">Model builder</param>
+    private static void ConfigureWeb(ModelBuilder modelBuilder)
+    {
         modelBuilder.Entity<RoleClaimEntity>()
                     .ToTable("RoleClaims");
 
@@ -633,8 +660,14 @@ public class ScruffyDbContext : IdentityDbContext<UserEntity, RoleEntity, long, 
 
         modelBuilder.Entity<UserTokenEntity>()
                     .ToTable("UserTokens");
+    }
 
-        // Looking for group
+    /// <summary>
+    /// Configure the looking for group entities
+    /// </summary>
+    /// <param name="modelBuilder">Model builder</param>
+    private static void ConfigureLookingForGroup(ModelBuilder modelBuilder)
+    {
         modelBuilder.Entity<LookingForGroupAppointmentEntity>();
         modelBuilder.Entity<LookingForGroupParticipantEntity>();
         modelBuilder.Entity<LookingForGroupParticipantEntity>()
@@ -649,6 +682,69 @@ public class ScruffyDbContext : IdentityDbContext<UserEntity, RoleEntity, long, 
                     .WithOne(obj => obj.Appointment)
                     .HasForeignKey(obj => obj.AppointmentId)
                     .IsRequired();
+    }
+
+    #endregion // Methods
+
+    #region DbContext
+
+    /// <inheritdoc/>
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        if (_connectionString == null)
+        {
+            var connectionStringBuilder = new SqlConnectionStringBuilder
+                                          {
+                                              ApplicationName = "Scruffy.Bot",
+                                              DataSource = Environment.GetEnvironmentVariable("SCRUFFY_DB_DATA_SOURCE"),
+                                              InitialCatalog = Environment.GetEnvironmentVariable("SCRUFFY_DB_CATALOG"),
+                                              MultipleActiveResultSets = false,
+                                              IntegratedSecurity = false,
+                                              UserID = Environment.GetEnvironmentVariable("SCRUFFY_DB_USER"),
+                                              Password = Environment.GetEnvironmentVariable("SCRUFFY_DB_PASSWORD"),
+                                              TrustServerCertificate = true
+                                          };
+            _connectionString = connectionStringBuilder.ConnectionString;
+        }
+
+        optionsBuilder.UseSqlServer(ConnectionString);
+#if DEBUG
+        optionsBuilder.LogTo(message => System.Diagnostics.Debug.WriteLine(message));
+#endif
+        base.OnConfiguring(optionsBuilder);
+    }
+
+    /// <inheritdoc/>
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        ConfigureCoreData(modelBuilder);
+        ConfigureDiscord(modelBuilder);
+
+        // General
+        modelBuilder.Entity<LogEntryEntity>();
+
+        ConfigureRaid(modelBuilder);
+
+        // Reminder
+        modelBuilder.Entity<OneTimeReminderEntity>();
+        modelBuilder.Entity<WeeklyReminderEntity>();
+
+        ConfigureCalendar(modelBuilder);
+        ConfigureGuild(modelBuilder);
+        ConfigureGuildWars2(modelBuilder);
+        ConfigureDpsReports(modelBuilder);
+        ConfigureStatistics(modelBuilder);
+
+        // Developer
+        modelBuilder.Entity<GitHubCommitEntity>();
+
+        modelBuilder.Entity<GitHubCommitEntity>()
+                    .HasKey(obj => obj.Sha);
+
+        ConfigureWeb(modelBuilder);
+        ConfigureLookingForGroup(modelBuilder);
 
         // Keyless
         modelBuilder.Entity<DateValue>(eb =>

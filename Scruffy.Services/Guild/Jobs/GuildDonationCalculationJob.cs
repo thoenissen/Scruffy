@@ -6,6 +6,7 @@ using Scruffy.Data.Entity.Repositories.GuildWars2.GameData;
 using Scruffy.Data.Entity.Tables.Guild;
 using Scruffy.Data.Enumerations.General;
 using Scruffy.Data.Json.GuildWars2.Items;
+using Scruffy.Data.Services.Guild;
 using Scruffy.Services.Core;
 using Scruffy.Services.Core.JobScheduler;
 using Scruffy.Services.WebApi;
@@ -205,14 +206,56 @@ public class GuildDonationCalculationJob : LocatedAsyncJob
                                        .Distinct()
                                        .ToList();
 
+        var valueCalculator = await CreateValueCalculator(itemIds).ConfigureAwait(false);
+
+        // Completed entries
+        foreach (var upgradeLogEntry in upgradeLogEntries.Where(obj => obj.ItemId != null))
+        {
+            await AddUpgradeDonation(valueCalculator, upgradeLogEntry.GuildId, upgradeLogEntry.Id, upgradeLogEntry.ItemId ?? 0).ConfigureAwait(false);
+        }
+
+        await MarkQueuedUpgradesAsProcessed().ConfigureAwait(false);
+        await MarkCompleteUpgradesAsProcessed().ConfigureAwait(false);
+
+        // Queued entries which don't generate a completed entry
+        foreach (var upgradeLogEntry in await _dbFactory.GetRepository<GuildLogEntryRepository>()
+                                                        .GetQuery()
+                                                        .Where(obj => obj.IsProcessed == false
+                                                                      && obj.Type == GuildLogEntryEntity.Types.Upgrade
+                                                                      && obj.Action == GuildLogEntryEntity.Actions.Queued
+                                                                      && _upgradesWithoutCompleted.Contains(obj.UpgradeId ?? 0))
+                                                        .Select(obj => new
+                                                                       {
+                                                                           obj.GuildId,
+                                                                           obj.Id,
+                                                                           ItemId = conversionsQuery.Where(obj2 => obj2.UpgradeId == obj.UpgradeId)
+                                                                                                    .Select(obj2 => (int?)obj2.ItemId)
+                                                                                                    .FirstOrDefault(),
+                                                                           Count = obj.Count ?? 1
+                                                                       })
+                                                        .Where(obj => obj.ItemId > 0)
+                                                        .ToListAsync()
+                                                        .ConfigureAwait(false))
+        {
+            await AddUpgradeDonation(valueCalculator, upgradeLogEntry.GuildId, upgradeLogEntry.Id, upgradeLogEntry.ItemId ?? 0).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Create the calculator for the item values
+    /// </summary>
+    /// <param name="itemIds">Ids of the donated items</param>
+    /// <returns>Item value calculator</returns>
+    private async Task<GuildDonationItemValueCalculator> CreateValueCalculator(List<int?> itemIds)
+    {
         var customValues = await _dbFactory.GetRepository<GuildWarsItemRepository>()
                                            .GetQuery()
                                            .Where(obj => obj.CustomValue != null)
-                                           .Select(obj => new
+                                           .Select(obj => new CustomValueData
                                                           {
-                                                              obj.ItemId,
-                                                              CustomValue = obj.CustomValue.Value,
-                                                              obj.IsCustomValueThresholdActivated
+                                                              ItemId = obj.ItemId,
+                                                              Value = obj.CustomValue.Value,
+                                                              IsCustomValueThresholdActivated = obj.IsCustomValueThresholdActivated
                                                           })
                                            .ToListAsync()
                                            .ConfigureAwait(false);
@@ -241,176 +284,50 @@ public class GuildDonationCalculationJob : LocatedAsyncJob
                                                             OutputItemCount = 1
                                                         });
 
-        var conversions = new Dictionary<int, int?>();
-        var calculatedValues = new Dictionary<int, (long Value, bool IsDonationThresholdRelevant)?>();
+        return new GuildDonationItemValueCalculator(_dbFactory, connector, customValues, items, tradingsPostValues, recipes);
+    }
 
-        async Task<(long Value, bool IsDonationThresholdRelevant)?> GetValue(int itemId)
+    /// <summary>
+    /// Add the donation of an upgrade
+    /// </summary>
+    /// <param name="valueCalculator">Item value calculator</param>
+    /// <param name="guildId">Id of the guild</param>
+    /// <param name="logEntryId">Id of the log entry</param>
+    /// <param name="itemId">Id of the item</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task AddUpgradeDonation(GuildDonationItemValueCalculator valueCalculator, long guildId, int logEntryId, int itemId)
+    {
+        var calculatedValue = await valueCalculator.GetValue(itemId).ConfigureAwait(false);
+
+        if (calculatedValue != null)
         {
-            if (calculatedValues.TryGetValue(itemId, out var calculatedValue) == false)
+            if (_dbFactory.GetRepository<GuildDonationRepository>()
+                          .Add(new GuildDonationEntity
+                               {
+                                   GuildId = guildId,
+                                   LogEntryId = logEntryId,
+                                   Value = calculatedValue.Value.Value,
+                                   IsThresholdRelevant = calculatedValue.Value.IsDonationThresholdRelevant
+                               }))
             {
-                var customValue = customValues.FirstOrDefault(obj => obj.ItemId == itemId);
-
-                if (customValue != null)
-                {
-                    calculatedValue = calculatedValues[itemId] = (customValue.CustomValue, customValue.IsCustomValueThresholdActivated);
-                }
-                else
-                {
-                    if (items.TryGetValue(itemId, out var item) == false)
-                    {
-                        item = await connector.GetItem(itemId)
-                                              .ConfigureAwait(false);
-
-                        if (item == null)
-                        {
-                            var itemEntity = _dbFactory.GetRepository<GuildWarsItemRepository>()
-                                                       .GetQuery()
-                                                       .FirstOrDefault(obj => obj.ItemId == itemId);
-
-                            if (itemEntity != null)
-                            {
-                                item = new Item
-                                       {
-                                           Id = itemId,
-                                           VendorValue = itemEntity.VendorValue
-                                       };
-                            }
-                        }
-
-                        items[itemId] = item;
-                    }
-
-                    if (item != null)
-                    {
-                        if (item.Flags?.Any(obj => obj is "SoulbindOnAcquire" or "AccountBound") != true)
-                        {
-                            if (tradingsPostValues.TryGetValue(itemId, out var tradingPostValue) == false)
-                            {
-                                var prices = await connector.GetTradingPostPrices([itemId])
-                                                            .ConfigureAwait(false);
-
-                                tradingPostValue = tradingsPostValues[itemId] = prices.FirstOrDefault();
-                            }
-
-                            if (tradingPostValue?.TradingPostSellValue.UnitPrice > 0)
-                            {
-                                calculatedValue = (tradingPostValue.TradingPostSellValue.UnitPrice, false);
-                            }
-                            else if (item.VendorValue > 0)
-                            {
-                                calculatedValue = (item.VendorValue.Value, false);
-                            }
-                        }
-
-                        if (calculatedValue == null)
-                        {
-                            if (recipes.TryGetValue(itemId, out var recipe) == false)
-                            {
-                                recipe = await connector.GetRecipe(itemId)
-                                                        .ConfigureAwait(false);
-
-                                recipes[itemId] = recipe;
-                            }
-
-                            if (recipe != null)
-                            {
-                                long? value = 0;
-
-                                if (recipe.Ingredients?.Count > 0)
-                                {
-                                    foreach (var ingredient in recipe.Ingredients)
-                                    {
-                                        value += (await GetValue(ingredient.ItemId).ConfigureAwait(false))?.Value * ingredient.Count;
-
-                                        if (value == null)
-                                        {
-                                            break;
-                                        }
-                                    }
-                                }
-
-                                if (recipe.GuildIngredients?.Count > 0)
-                                {
-                                    foreach (var ingredient in recipe.GuildIngredients)
-                                    {
-                                        if (conversions.TryGetValue(ingredient.UpgradeId, out var upgradeItemId) == false)
-                                        {
-                                            upgradeItemId = conversions[ingredient.UpgradeId] = _dbFactory.GetRepository<GuildWarsItemGuildUpgradeConversionRepository>()
-                                                                                                          .GetQuery()
-                                                                                                          .Where(obj => obj.UpgradeId == ingredient.UpgradeId)
-                                                                                                          .Select(obj => (int?)obj.ItemId)
-                                                                                                          .FirstOrDefault();
-                                        }
-
-                                        if (upgradeItemId != null)
-                                        {
-                                            value += (await GetValue(upgradeItemId.Value).ConfigureAwait(false))?.Value * ingredient.Count;
-                                        }
-                                        else
-                                        {
-                                            value = null;
-
-                                            break;
-                                        }
-                                    }
-                                }
-
-                                if (value != null)
-                                {
-                                    calculatedValue = (value.Value / recipe.OutputItemCount, false);
-                                }
-                            }
-                            else
-                            {
-                                LoggingService.AddServiceLogEntry(LogEntryLevel.Error,
-                                                                  nameof(GuildDonationCalculationJob),
-                                                                  "Item value calculation failed",
-                                                                  itemId.ToString());
-                            }
-                        }
-                    }
-                    else
-                    {
-                        LoggingService.AddServiceLogEntry(LogEntryLevel.Error,
-                                                          nameof(GuildDonationCalculationJob),
-                                                          "Unknown item",
-                                                          itemId.ToString());
-                    }
-                }
-            }
-
-            return calculatedValue;
-        }
-
-        // Completed entries
-        foreach (var upgradeLogEntry in upgradeLogEntries.Where(obj => obj.ItemId != null))
-        {
-            var calculatedValue = await GetValue(upgradeLogEntry.ItemId ?? 0).ConfigureAwait(false);
-
-            if (calculatedValue != null)
-            {
-                if (_dbFactory.GetRepository<GuildDonationRepository>()
-                              .Add(new GuildDonationEntity
-                                   {
-                                       GuildId = upgradeLogEntry.GuildId,
-                                       LogEntryId = upgradeLogEntry.Id,
-                                       Value = calculatedValue.Value.Value,
-                                       IsThresholdRelevant = calculatedValue.Value.IsDonationThresholdRelevant
-                                   }))
-                {
-                    _dbFactory.GetRepository<GuildLogEntryRepository>()
-                              .Refresh(obj => obj.GuildId == upgradeLogEntry.GuildId
-                                              && obj.Id == upgradeLogEntry.Id,
-                                       obj => obj.IsProcessed = true);
-                }
+                _dbFactory.GetRepository<GuildLogEntryRepository>()
+                          .Refresh(obj => obj.GuildId == guildId
+                                          && obj.Id == logEntryId,
+                                   obj => obj.IsProcessed = true);
             }
         }
+    }
 
+    /// <summary>
+    /// Mark queued upgrades as processed if the upgrade is already completed or was not queued by a user
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task MarkQueuedUpgradesAsProcessed()
+    {
         var logEntries = _dbFactory.GetRepository<GuildLogEntryRepository>()
                                    .GetQuery()
                                    .Select(obj => obj);
 
-        // Queued entries
         foreach (var entry in await _dbFactory.GetRepository<GuildLogEntryRepository>()
                                               .GetQuery()
                                               .Where(obj => obj.IsProcessed == false
@@ -431,8 +348,14 @@ public class GuildDonationCalculationJob : LocatedAsyncJob
                                       && obj.Id == entry.Id,
                                obj => obj.IsProcessed = true);
         }
+    }
 
-        // Complete entries
+    /// <summary>
+    /// Mark complete upgrades as processed
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task MarkCompleteUpgradesAsProcessed()
+    {
         foreach (var entry in await _dbFactory.GetRepository<GuildLogEntryRepository>()
                                               .GetQuery()
                                               .Where(obj => obj.IsProcessed == false
@@ -445,47 +368,6 @@ public class GuildDonationCalculationJob : LocatedAsyncJob
                       .Refresh(obj => obj.GuildId == entry.GuildId
                                       && obj.Id == entry.Id,
                                obj => obj.IsProcessed = true);
-        }
-
-        // Queued entries which don't generate a completed entry
-        foreach (var upgradeLogEntry in await _dbFactory.GetRepository<GuildLogEntryRepository>()
-                                                        .GetQuery()
-                                                        .Where(obj => obj.IsProcessed == false
-                                                                      && obj.Type == GuildLogEntryEntity.Types.Upgrade
-                                                                      && obj.Action == GuildLogEntryEntity.Actions.Queued
-                                                                      && _upgradesWithoutCompleted.Contains(obj.UpgradeId ?? 0))
-                                                        .Select(obj => new
-                                                                       {
-                                                                           obj.GuildId,
-                                                                           obj.Id,
-                                                                           ItemId = conversionsQuery.Where(obj2 => obj2.UpgradeId == obj.UpgradeId)
-                                                                                                    .Select(obj2 => (int?)obj2.ItemId)
-                                                                                                    .FirstOrDefault(),
-                                                                           Count = obj.Count ?? 1
-                                                                       })
-                                                        .Where(obj => obj.ItemId > 0)
-                                                        .ToListAsync()
-                                                        .ConfigureAwait(false))
-        {
-            var calculatedValue = await GetValue(upgradeLogEntry.ItemId ?? 0).ConfigureAwait(false);
-
-            if (calculatedValue != null)
-            {
-                if (_dbFactory.GetRepository<GuildDonationRepository>()
-                              .Add(new GuildDonationEntity
-                                   {
-                                       GuildId = upgradeLogEntry.GuildId,
-                                       LogEntryId = upgradeLogEntry.Id,
-                                       Value = calculatedValue.Value.Value,
-                                       IsThresholdRelevant = calculatedValue.Value.IsDonationThresholdRelevant
-                                   }))
-                {
-                    _dbFactory.GetRepository<GuildLogEntryRepository>()
-                              .Refresh(obj => obj.GuildId == upgradeLogEntry.GuildId
-                                              && obj.Id == upgradeLogEntry.Id,
-                                       obj => obj.IsProcessed = true);
-                }
-            }
         }
     }
 
