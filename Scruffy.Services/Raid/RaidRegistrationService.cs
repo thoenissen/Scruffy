@@ -70,97 +70,52 @@ public class RaidRegistrationService : LocatedServiceBase
             if (dbFactory.GetRepository<RaidAppointmentRepository>()
                          .GetQuery()
                          .Any(obj => obj.Id == appointmentId
-                                     && obj.RaidDayTemplate.RaidExperienceAssignments.Any(obj2 => obj2.RaidExperienceLevel.Rank >= user.ExperienceLevelRank)))
-            {
-                var success = true;
-
-                var transaction = dbFactory.BeginTransaction(IsolationLevel.RepeatableRead);
-
-                await using (transaction.ConfigureAwait(false))
-                {
-                    if (dbFactory.GetRepository<RaidRegistrationRepository>()
-                                 .AddOrRefresh(obj => obj.AppointmentId == appointmentId
-                                                      && obj.UserId == user.Id,
-                                               obj =>
-                                               {
-                                                   if (obj.Id == 0)
-                                                   {
-                                                       obj.AppointmentId = appointmentId;
-                                                       obj.UserId = user.Id;
-                                                       obj.RegistrationTimeStamp = DateTime.Now;
-                                                   }
-                                                   else
-                                                   {
-                                                       isAlreadyRegistered = true;
-                                                   }
-                                               },
-                                               obj => registrationId = obj.Id))
-                    {
-                        if (registrationId != null
-                            && isAlreadyRegistered == false)
-                        {
-                            var registration = dbFactory.GetRepository<RaidRegistrationRepository>()
-                                                        .GetQuery()
-                                                        .Where(obj => obj.Id == registrationId)
-                                                        .Select(obj => new
-                                                                       {
-                                                                           IsDeadlineReached = obj.RaidAppointment.Deadline < obj.RegistrationTimeStamp,
-                                                                           Registrations = obj.RaidAppointment
-                                                                                              .RaidRegistrations
-                                                                                              .Count(obj2 => obj2.LineupExperienceLevelId == obj.User.RaidExperienceLevelId),
-                                                                           AvailableSlots = obj.RaidAppointment
-                                                                                               .RaidDayTemplate
-                                                                                               .RaidExperienceAssignments
-                                                                                               .Where(obj2 => obj2.ExperienceLevelId == obj.User.RaidExperienceLevelId)
-                                                                                               .Select(obj2 => (int?)obj2.Count)
-                                                                                               .FirstOrDefault(),
-                                                                           obj.User.RaidExperienceLevelId
-                                                                       })
-                                                        .FirstOrDefault();
-
-                            if (registration != null)
-                            {
-                                if (registration.IsDeadlineReached == false)
-                                {
-                                    if (registration.AvailableSlots != null
-                                        && registration.AvailableSlots > registration.Registrations)
-                                    {
-                                        success = dbFactory.GetRepository<RaidRegistrationRepository>()
-                                                           .Refresh(obj => obj.Id == registrationId,
-                                                                    obj => obj.LineupExperienceLevelId = registration.RaidExperienceLevelId);
-                                    }
-                                    else
-                                    {
-                                        success = await RefreshAppointment(dbFactory, appointmentId).ConfigureAwait(false);
-                                    }
-                                }
-                            }
-                            else
-                            {
-                                success = false;
-                            }
-                        }
-                    }
-                    else
-                    {
-                        success = false;
-                    }
-
-                    if (success)
-                    {
-                        await transaction.CommitAsync()
-                                         .ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        registrationId = null;
-                    }
-                }
-            }
-            else
+                                     && obj.RaidDayTemplate.RaidExperienceAssignments.Any(obj2 => obj2.RaidExperienceLevel.Rank >= user.ExperienceLevelRank)) == false)
             {
                 await commandContext.ReplyAsync(LocalizationGroup.GetText("RequiredExperienceLevelMissing", "You don't have the required experience level."), ephemeral: true)
                                     .ConfigureAwait(false);
+
+                return null;
+            }
+
+            var transaction = dbFactory.BeginTransaction(IsolationLevel.RepeatableRead);
+
+            await using (transaction.ConfigureAwait(false))
+            {
+                var success = dbFactory.GetRepository<RaidRegistrationRepository>()
+                                       .AddOrRefresh(obj => obj.AppointmentId == appointmentId
+                                                            && obj.UserId == user.Id,
+                                                     obj =>
+                                                     {
+                                                         if (obj.Id == 0)
+                                                         {
+                                                             obj.AppointmentId = appointmentId;
+                                                             obj.UserId = user.Id;
+                                                             obj.RegistrationTimeStamp = DateTime.Now;
+                                                         }
+                                                         else
+                                                         {
+                                                             isAlreadyRegistered = true;
+                                                         }
+                                                     },
+                                                     obj => registrationId = obj.Id);
+
+                if (success
+                    && registrationId != null
+                    && isAlreadyRegistered == false)
+                {
+                    success = await AssignLineup(dbFactory, appointmentId, registrationId.Value).ConfigureAwait(false);
+                }
+
+                if (success)
+                {
+                    await transaction.CommitAsync()
+                                     .ConfigureAwait(false);
+                }
+                else
+                {
+                    registrationId = null;
+                }
             }
         }
 
@@ -386,65 +341,89 @@ public class RaidRegistrationService : LocatedServiceBase
                                                   })
                                    .ToList();
 
-            // Assigning the users to the slots
-            var remainingRegistrations = new List<long>();
+            var substitutesBench = RaidLineupCalculator.AssignSlots(slots,
+                                                                    appointment.Registrations
+                                                                               .Select(obj => (obj.Id, obj.Rank ?? defaultRank, obj.IsBevorDeadline))
+                                                                               .ToList());
 
-            foreach (var registration in appointment.Registrations.Where(obj => obj.IsBevorDeadline))
-            {
-                var slot = slots.FirstOrDefault(obj => obj.SlotCount > obj.Registrations.Count
-                                                       && obj.Rank >= (registration.Rank ?? defaultRank));
-
-                if (slot != null)
-                {
-                    slot.Registrations.Add(registration.Id);
-                }
-                else
-                {
-                    remainingRegistrations.Add(registration.Id);
-                }
-            }
-
-            var substitutesBench = appointment.Registrations.Where(obj => obj.IsBevorDeadline == false).Select(obj => obj.Id).ToList();
-
-            foreach (var registrationId in remainingRegistrations)
-            {
-                var slot = slots.FirstOrDefault(obj => obj.SlotCount > obj.Registrations.Count);
-
-                if (slot != null)
-                {
-                    slot.Registrations.Add(registrationId);
-                }
-                else
-                {
-                    substitutesBench.Add(registrationId);
-                }
-            }
-
-            success = true;
-
-            // Updating the database entries
-            foreach (var slot in slots)
-            {
-                if (dbFactory.GetRepository<RaidRegistrationRepository>()
-                             .RefreshRange(obj => slot.Registrations.Contains(obj.Id),
-                                           obj => obj.LineupExperienceLevelId = slot.ExperienceLevelId) == false)
-                {
-                    success = false;
-
-                    break;
-                }
-            }
-
-            if (success
-                && substitutesBench.Count > 0)
-            {
-                success = dbFactory.GetRepository<RaidRegistrationRepository>()
-                                   .RefreshRange(obj => substitutesBench.Contains(obj.Id),
-                                                 obj => obj.LineupExperienceLevelId = null);
-            }
+            success = RefreshLineup(dbFactory, slots, substitutesBench);
         }
 
         return success;
+    }
+
+    /// <summary>
+    /// Updates the database entries of the line-up
+    /// </summary>
+    /// <param name="dbFactory">Repository factory</param>
+    /// <param name="slots">Slots with the assigned registrations</param>
+    /// <param name="substitutesBench">Ids of the registrations without a slot</param>
+    /// <returns>Was the operation successful?</returns>
+    private static bool RefreshLineup(RepositoryFactory dbFactory, List<RaidAppointmentSlotData> slots, List<long> substitutesBench)
+    {
+        foreach (var slot in slots)
+        {
+            if (dbFactory.GetRepository<RaidRegistrationRepository>()
+                         .RefreshRange(obj => slot.Registrations.Contains(obj.Id),
+                                       obj => obj.LineupExperienceLevelId = slot.ExperienceLevelId) == false)
+            {
+                return false;
+            }
+        }
+
+        return substitutesBench.Count == 0
+               || dbFactory.GetRepository<RaidRegistrationRepository>()
+                           .RefreshRange(obj => substitutesBench.Contains(obj.Id),
+                                         obj => obj.LineupExperienceLevelId = null);
+    }
+
+    /// <summary>
+    /// Assigns a new registration to the line-up
+    /// </summary>
+    /// <param name="dbFactory">Repository factory</param>
+    /// <param name="appointmentId">Id of the appointment</param>
+    /// <param name="registrationId">Id of the registration</param>
+    /// <returns>Was the operation successful?</returns>
+    private async Task<bool> AssignLineup(RepositoryFactory dbFactory, long appointmentId, long registrationId)
+    {
+        var registration = dbFactory.GetRepository<RaidRegistrationRepository>()
+                                    .GetQuery()
+                                    .Where(obj => obj.Id == registrationId)
+                                    .Select(obj => new
+                                                   {
+                                                       IsDeadlineReached = obj.RaidAppointment.Deadline < obj.RegistrationTimeStamp,
+                                                       Registrations = obj.RaidAppointment
+                                                                          .RaidRegistrations
+                                                                          .Count(obj2 => obj2.LineupExperienceLevelId == obj.User.RaidExperienceLevelId),
+                                                       AvailableSlots = obj.RaidAppointment
+                                                                           .RaidDayTemplate
+                                                                           .RaidExperienceAssignments
+                                                                           .Where(obj2 => obj2.ExperienceLevelId == obj.User.RaidExperienceLevelId)
+                                                                           .Select(obj2 => (int?)obj2.Count)
+                                                                           .FirstOrDefault(),
+                                                       obj.User.RaidExperienceLevelId
+                                                   })
+                                    .FirstOrDefault();
+
+        if (registration == null)
+        {
+            return false;
+        }
+
+        if (registration.IsDeadlineReached)
+        {
+            return true;
+        }
+
+        if (registration.AvailableSlots != null
+            && registration.AvailableSlots > registration.Registrations)
+        {
+            return dbFactory.GetRepository<RaidRegistrationRepository>()
+                            .Refresh(obj => obj.Id == registrationId,
+                                     obj => obj.LineupExperienceLevelId = registration.RaidExperienceLevelId);
+        }
+
+        return await RefreshAppointment(dbFactory, appointmentId).ConfigureAwait(false);
     }
 
     #endregion // Methods

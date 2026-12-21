@@ -285,21 +285,7 @@ public class RaidCommandHandler : LocatedServiceBase
                 {
                     if (DateTime.Now < appointment.Deadline)
                     {
-                        dbFactory.GetRepository<RaidRegistrationRoleAssignmentRepository>()
-                                 .RemoveRange(obj => obj.RegistrationId == registrationId);
-
-                        if (values?.Length is > 0 and < 8)
-                        {
-                            foreach (var roleId in values.Select(obj => Convert.ToInt64(obj)))
-                            {
-                                dbFactory.GetRepository<RaidRegistrationRoleAssignmentRepository>()
-                                         .Add(new RaidRegistrationRoleAssignmentEntity
-                                              {
-                                                  RegistrationId = registrationId.Value,
-                                                  RoleId = roleId
-                                              });
-                            }
-                        }
+                        SavePreferredRoles(dbFactory, registrationId.Value, values);
                     }
                     else
                     {
@@ -559,109 +545,11 @@ public class RaidCommandHandler : LocatedServiceBase
 
             if (experienceLevelId > 0)
             {
-                var changedRanks = new List<(IGuildUser User, long? OldExperienceLevelId, long NewExperienceLevelId)>();
+                var changedRanks = SetExperienceLevel(dbFactory, experienceLevelId, discordUsers);
 
-                foreach (var discordUser in discordUsers)
-                {
-                    if (dbFactory.GetRepository<UserRepository>()
-                                 .Refresh(obj => obj.DiscordAccounts.Any(obj2 => obj2.Id == discordUser.Id),
-                                          obj =>
-                                          {
-                                              if (obj.RaidExperienceLevelId != experienceLevelId)
-                                              {
-                                                  changedRanks.Add((discordUser,
-                                                                    obj.RaidExperienceLevelId, experienceLevelId));
-                                              }
+                await RefreshAppointments(dbFactory, discordUsers).ConfigureAwait(false);
 
-                                              obj.RaidExperienceLevelId = experienceLevelId;
-                                          })
-                        == false)
-                    {
-                        var user = new UserEntity
-                                   {
-                                       CreationTimeStamp = DateTime.Now,
-                                       Type = UserType.DiscordUser,
-                                       RaidExperienceLevelId = experienceLevelId,
-                                       UserName = $"{discordUser.Username}#{discordUser.Discriminator}",
-                                       SecurityStamp = Guid.NewGuid().ToString()
-                                   };
-
-                        if (dbFactory.GetRepository<UserRepository>()
-                                     .Add(user))
-                        {
-                            dbFactory.GetRepository<DiscordAccountRepository>()
-                                     .Add(new DiscordAccountEntity
-                                          {
-                                              Id = discordUser.Id,
-                                              UserId = user.Id
-                                          });
-
-                            changedRanks.Add((discordUser, null, experienceLevelId));
-                        }
-                    }
-                }
-
-                var now = DateTime.Now;
-
-                var discordUserIds = discordUsers.Select(obj => obj.Id)
-                                                 .ToList();
-
-                var appointments = dbFactory.GetRepository<RaidAppointmentRepository>()
-                                            .GetQuery()
-                                            .Where(obj => obj.IsCommitted == false
-                                                          && obj.TimeStamp > now
-                                                          && obj.RaidRegistrations.Any(obj2 => obj2.User.DiscordAccounts.Any(obj3 => discordUserIds.Contains(obj3.Id))))
-                                            .Select(obj => new
-                                                           {
-                                                               obj.Id,
-                                                               obj.ConfigurationId
-                                                           })
-                                            .ToList();
-
-                foreach (var appointment in appointments)
-                {
-                    var transaction = dbFactory.BeginTransaction(IsolationLevel.RepeatableRead);
-
-                    await using (transaction.ConfigureAwait(false))
-                    {
-                        if (await _registrationService.RefreshAppointment(dbFactory, appointment.Id)
-                                                      .ConfigureAwait(false))
-                        {
-                            await transaction.CommitAsync()
-                                             .ConfigureAwait(false);
-                        }
-                    }
-
-                    await _messageBuilder.RefreshMessageAsync(appointment.ConfigurationId)
-                                         .ConfigureAwait(false);
-                }
-
-                var experienceLevels = dbFactory.GetRepository<RaidExperienceLevelRepository>()
-                                                .GetQuery()
-                                                .Select(obj => new
-                                                               {
-                                                                   obj.Id,
-                                                                   obj.Description,
-                                                                   obj.Rank
-                                                               })
-                                                .ToList();
-
-                foreach (var (user, oldExperienceLevelId, newExperienceLevelId) in changedRanks.Where(obj => obj.NewExperienceLevelId != obj.OldExperienceLevelId))
-                {
-                    var oldRank = experienceLevels.FirstOrDefault(obj => obj.Id == oldExperienceLevelId);
-                    var newRank = experienceLevels.FirstOrDefault(obj => obj.Id == newExperienceLevelId);
-
-                    await context.Channel
-                                 .SendMessageAsync(LocalizationGroup.GetFormattedText("NewRankFormat",
-                                                                                      "Level changed for {0}: {1} {2} {3}",
-                                                                                      user.Mention,
-                                                                                      oldRank?.Description,
-                                                                                      oldRank == null || oldRank.Rank > newRank?.Rank
-                                                                                          ? DiscordEmoteService.GetArrowUpEmote(context.Client)
-                                                                                          : DiscordEmoteService.GetArrowDownEmote(context.Client),
-                                                                                      newRank?.Description))
-                                 .ConfigureAwait(false);
-                }
+                await PostExperienceLevelChanges(context, dbFactory, changedRanks).ConfigureAwait(false);
 
                 await deferMessage.DeleteAsync()
                                   .ConfigureAwait(false);
@@ -781,6 +669,166 @@ public class RaidCommandHandler : LocatedServiceBase
 
             await dialogHandler.DeleteMessages()
                                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Replaces the preferred roles of a registration
+    /// </summary>
+    /// <param name="dbFactory">Repository factory</param>
+    /// <param name="registrationId">Id of the registration</param>
+    /// <param name="values">Roles</param>
+    private static void SavePreferredRoles(RepositoryFactory dbFactory, long registrationId, string[] values)
+    {
+        dbFactory.GetRepository<RaidRegistrationRoleAssignmentRepository>()
+                 .RemoveRange(obj => obj.RegistrationId == registrationId);
+
+        if (values?.Length is > 0 and < 8)
+        {
+            foreach (var roleId in values.Select(obj => Convert.ToInt64(obj)))
+            {
+                dbFactory.GetRepository<RaidRegistrationRoleAssignmentRepository>()
+                         .Add(new RaidRegistrationRoleAssignmentEntity
+                              {
+                                  RegistrationId = registrationId,
+                                  RoleId = roleId
+                              });
+            }
+        }
+    }
+
+    /// <summary>
+    /// Set the experience level of the users and create unknown users
+    /// </summary>
+    /// <param name="dbFactory">Repository factory</param>
+    /// <param name="experienceLevelId">Id of the experience level</param>
+    /// <param name="discordUsers">Users</param>
+    /// <returns>Changed experience levels</returns>
+    private static List<(IGuildUser User, long? OldExperienceLevelId, long NewExperienceLevelId)> SetExperienceLevel(RepositoryFactory dbFactory, long experienceLevelId, IGuildUser[] discordUsers)
+    {
+        var changedRanks = new List<(IGuildUser User, long? OldExperienceLevelId, long NewExperienceLevelId)>();
+
+        foreach (var discordUser in discordUsers)
+        {
+            if (dbFactory.GetRepository<UserRepository>()
+                         .Refresh(obj => obj.DiscordAccounts.Any(obj2 => obj2.Id == discordUser.Id),
+                                  obj =>
+                                  {
+                                      if (obj.RaidExperienceLevelId != experienceLevelId)
+                                      {
+                                          changedRanks.Add((discordUser,
+                                                            obj.RaidExperienceLevelId, experienceLevelId));
+                                      }
+
+                                      obj.RaidExperienceLevelId = experienceLevelId;
+                                  })
+                == false)
+            {
+                var user = new UserEntity
+                           {
+                               CreationTimeStamp = DateTime.Now,
+                               Type = UserType.DiscordUser,
+                               RaidExperienceLevelId = experienceLevelId,
+                               UserName = $"{discordUser.Username}#{discordUser.Discriminator}",
+                               SecurityStamp = Guid.NewGuid().ToString()
+                           };
+
+                if (dbFactory.GetRepository<UserRepository>()
+                             .Add(user))
+                {
+                    dbFactory.GetRepository<DiscordAccountRepository>()
+                             .Add(new DiscordAccountEntity
+                                  {
+                                      Id = discordUser.Id,
+                                      UserId = user.Id
+                                  });
+
+                    changedRanks.Add((discordUser, null, experienceLevelId));
+                }
+            }
+        }
+
+        return changedRanks;
+    }
+
+    /// <summary>
+    /// Refresh the upcoming appointments for which at least one of the users is registered
+    /// </summary>
+    /// <param name="dbFactory">Repository factory</param>
+    /// <param name="discordUsers">Users</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task RefreshAppointments(RepositoryFactory dbFactory, IGuildUser[] discordUsers)
+    {
+        var now = DateTime.Now;
+
+        var discordUserIds = discordUsers.Select(obj => obj.Id)
+                                         .ToList();
+
+        var appointments = dbFactory.GetRepository<RaidAppointmentRepository>()
+                                    .GetQuery()
+                                    .Where(obj => obj.IsCommitted == false
+                                                  && obj.TimeStamp > now
+                                                  && obj.RaidRegistrations.Any(obj2 => obj2.User.DiscordAccounts.Any(obj3 => discordUserIds.Contains(obj3.Id))))
+                                    .Select(obj => new
+                                                   {
+                                                       obj.Id,
+                                                       obj.ConfigurationId
+                                                   })
+                                    .ToList();
+
+        foreach (var appointment in appointments)
+        {
+            var transaction = dbFactory.BeginTransaction(IsolationLevel.RepeatableRead);
+
+            await using (transaction.ConfigureAwait(false))
+            {
+                if (await _registrationService.RefreshAppointment(dbFactory, appointment.Id)
+                                              .ConfigureAwait(false))
+                {
+                    await transaction.CommitAsync()
+                                     .ConfigureAwait(false);
+                }
+            }
+
+            await _messageBuilder.RefreshMessageAsync(appointment.ConfigurationId)
+                                 .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Post the changed experience levels
+    /// </summary>
+    /// <param name="context">Command context</param>
+    /// <param name="dbFactory">Repository factory</param>
+    /// <param name="changedRanks">Changed experience levels</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task PostExperienceLevelChanges(InteractionContextContainer context, RepositoryFactory dbFactory, List<(IGuildUser User, long? OldExperienceLevelId, long NewExperienceLevelId)> changedRanks)
+    {
+        var experienceLevels = dbFactory.GetRepository<RaidExperienceLevelRepository>()
+                                        .GetQuery()
+                                        .Select(obj => new
+                                                       {
+                                                           obj.Id,
+                                                           obj.Description,
+                                                           obj.Rank
+                                                       })
+                                        .ToList();
+
+        foreach (var (user, oldExperienceLevelId, newExperienceLevelId) in changedRanks.Where(obj => obj.NewExperienceLevelId != obj.OldExperienceLevelId))
+        {
+            var oldRank = experienceLevels.FirstOrDefault(obj => obj.Id == oldExperienceLevelId);
+            var newRank = experienceLevels.FirstOrDefault(obj => obj.Id == newExperienceLevelId);
+
+            await context.Channel
+                         .SendMessageAsync(LocalizationGroup.GetFormattedText("NewRankFormat",
+                                                                              "Level changed for {0}: {1} {2} {3}",
+                                                                              user.Mention,
+                                                                              oldRank?.Description,
+                                                                              oldRank == null || oldRank.Rank > newRank?.Rank
+                                                                                  ? DiscordEmoteService.GetArrowUpEmote(context.Client)
+                                                                                  : DiscordEmoteService.GetArrowDownEmote(context.Client),
+                                                                              newRank?.Description))
+                         .ConfigureAwait(false);
         }
     }
 
