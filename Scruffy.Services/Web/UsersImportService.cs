@@ -74,57 +74,56 @@ public class UsersImportService : LocatedServiceBase
                                              })
                               .FirstOrDefault();
 
-        if (roles?.MemberDiscordRoleId != null
-            && (roles.AdministratorRoleId != null
-                || roles.PrivilegedMemberRoleId != null))
+        if (roles?.MemberDiscordRoleId == null
+            || (roles.AdministratorRoleId == null
+                && roles.PrivilegedMemberRoleId == null))
         {
-            var users = new List<(long UserId, ulong DiscordAccountId, string Name)>();
-            var administrators = new List<long>();
-            var privilegedMembers = new List<long>();
+            return;
+        }
 
-            foreach (var user in await discordServer.GetUsersAsync()
-                                                    .ConfigureAwait(false))
+        var users = new List<(long UserId, ulong DiscordAccountId, string Name)>();
+        var administrators = new List<long>();
+        var privilegedMembers = new List<long>();
+
+        var discordUsers = await discordServer.GetUsersAsync()
+                                              .ConfigureAwait(false);
+
+        foreach (var user in discordUsers.Where(obj => HasRole(obj, roles.MemberDiscordRoleId)))
+        {
+            var internalUser = await _userManagementService.GetUserByDiscordAccountId(user)
+                                                           .ConfigureAwait(false);
+
+            if (internalUser != null)
             {
-                if (user.RoleIds.Contains(roles.MemberDiscordRoleId.Value))
+                users.Add((internalUser.Id, user.Id, $"{user.Username}#{user.Discriminator}"));
+
+                if (HasRole(user, roles.AdministratorRoleId))
                 {
-                    var internalUser = await _userManagementService.GetUserByDiscordAccountId(user)
-                                                                   .ConfigureAwait(false);
+                    administrators.Add(internalUser.Id);
+                }
 
-                    if (internalUser != null)
-                    {
-                        users.Add((internalUser.Id, user.Id, $"{user.Username}#{user.Discriminator}"));
-
-                        if (roles.AdministratorRoleId != null
-                            && user.RoleIds.Contains(roles.AdministratorRoleId.Value))
-                        {
-                            administrators.Add(internalUser.Id);
-                        }
-
-                        if (roles.PrivilegedMemberRoleId != null
-                            && user.RoleIds.Contains(roles.PrivilegedMemberRoleId.Value))
-                        {
-                            privilegedMembers.Add(internalUser.Id);
-                        }
-                    }
+                if (HasRole(user, roles.PrivilegedMemberRoleId))
+                {
+                    privilegedMembers.Add(internalUser.Id);
                 }
             }
-
-            await _dbFactory.GetRepository<UserLoginRepository>()
-                            .BulkInsert(users)
-                            .ConfigureAwait(false);
-
-            await _dbFactory.GetRepository<UserRoleRepository>()
-                            .BulkInsertAdministrators(administrators)
-                            .ConfigureAwait(false);
-
-            await _dbFactory.GetRepository<UserRoleRepository>()
-                            .BulkInsertPrivilegedMembers(privilegedMembers)
-                            .ConfigureAwait(false);
-
-            await _dbFactory.GetRepository<UserRoleRepository>()
-                            .BulkInsertMembers(users.Select(user => user.UserId).ToList())
-                            .ConfigureAwait(false);
         }
+
+        await _dbFactory.GetRepository<UserLoginRepository>()
+                        .BulkInsert(users)
+                        .ConfigureAwait(false);
+
+        await _dbFactory.GetRepository<UserRoleRepository>()
+                        .BulkInsertAdministrators(administrators)
+                        .ConfigureAwait(false);
+
+        await _dbFactory.GetRepository<UserRoleRepository>()
+                        .BulkInsertPrivilegedMembers(privilegedMembers)
+                        .ConfigureAwait(false);
+
+        await _dbFactory.GetRepository<UserRoleRepository>()
+                        .BulkInsertMembers(users.Select(user => user.UserId).ToList())
+                        .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -155,6 +154,18 @@ public class UsersImportService : LocatedServiceBase
         await _dbFactory.GetRepository<UserRoleRepository>()
                         .BulkInsertDevelopers(developers)
                         .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Checks if the user has the given role
+    /// </summary>
+    /// <param name="user">User</param>
+    /// <param name="roleId">Role id</param>
+    /// <returns>Is the role configured and assigned to the user?</returns>
+    private static bool HasRole(IGuildUser user, ulong? roleId)
+    {
+        return roleId != null
+               && user.RoleIds.Contains(roleId.Value);
     }
 
     #endregion // Methods

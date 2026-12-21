@@ -359,25 +359,7 @@ public class LookingForGroupCommandHandler : LocatedServiceBase
                 case "edit":
                     {
                         await context.RespondWithModalAsync<LookingForGroupEditModalData>($"{LookingForGroupEditModalData.CustomId};{appointmentId}",
-                                                                                          builder =>
-                                                                                          {
-                                                                                              builder.UpdateTextInput(nameof(LookingForGroupEditModalData.AppointmentTitle), appointment.Title);
-
-                                                                                              if (appointment.Date != null)
-                                                                                              {
-                                                                                                  builder.UpdateTextInput(nameof(LookingForGroupEditModalData.AppointmentTime), appointment.Date!.Value.ToString("dd.MM.yyyy HH:mm"));
-                                                                                              }
-
-                                                                                              if (appointment.ParticipantCount != null)
-                                                                                              {
-                                                                                                  builder.UpdateTextInput(nameof(LookingForGroupEditModalData.AppointmentParticipantCount), appointment.ParticipantCount!.Value.ToString());
-                                                                                              }
-
-                                                                                              if (string.IsNullOrEmpty(appointment.Description) == false)
-                                                                                              {
-                                                                                                  builder.UpdateTextInput(nameof(LookingForGroupEditModalData.AppointmentDescription), appointment.Description);
-                                                                                              }
-                                                                                          })
+                                                                                          builder => FillEditModal(builder, appointment.Title, appointment.Date, appointment.ParticipantCount, appointment.Description))
                                      .ConfigureAwait(false);
 
                         await context.DeleteOriginalResponse()
@@ -387,42 +369,7 @@ public class LookingForGroupCommandHandler : LocatedServiceBase
 
                 case "delete":
                     {
-                        var message = await context.DeferProcessing()
-                                                   .ConfigureAwait(false);
-
-                        var data = _repositoryFactory.GetRepository<LookingForGroupAppointmentRepository>()
-                                                     .GetQuery()
-                                                     .Where(obj => obj.Id == appointmentId)
-                                                     .Select(obj => new
-                                                                    {
-                                                                        obj.ChannelId,
-                                                                        obj.MessageId,
-                                                                        obj.ThreadId
-                                                                    })
-                                                     .FirstOrDefault();
-
-                        if (data != null)
-                        {
-                            if (data.ThreadId is not null
-                                && await context.Client
-                                                .GetChannelAsync(data.ThreadId.Value)
-                                                .ConfigureAwait(false) is IThreadChannel threadChannel)
-                            {
-                                await threadChannel.DeleteAsync()
-                                                   .ConfigureAwait(false);
-                            }
-
-                            if (await context.Client
-                                             .GetChannelAsync(data.ChannelId)
-                                             .ConfigureAwait(false) is ITextChannel textChannel)
-                            {
-                                await textChannel.DeleteMessageAsync(data.MessageId)
-                                                 .ConfigureAwait(false);
-                            }
-                        }
-
-                        await message.DeleteAsync()
-                                     .ConfigureAwait(false);
+                        await DeleteAppointment(context, appointmentId).ConfigureAwait(false);
                     }
                     break;
             }
@@ -433,6 +380,80 @@ public class LookingForGroupCommandHandler : LocatedServiceBase
                                      ephemeral: true)
                          .ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Fills the edit modal with the current data of the appointment
+    /// </summary>
+    /// <param name="builder">Modal builder</param>
+    /// <param name="title">Title</param>
+    /// <param name="date">Date</param>
+    /// <param name="participantCount">Participant count</param>
+    /// <param name="description">Description</param>
+    private static void FillEditModal(ModalBuilder builder, string title, DateTime? date, int? participantCount, string description)
+    {
+        builder.UpdateTextInput(nameof(LookingForGroupEditModalData.AppointmentTitle), title);
+
+        if (date != null)
+        {
+            builder.UpdateTextInput(nameof(LookingForGroupEditModalData.AppointmentTime), date.Value.ToString("dd.MM.yyyy HH:mm"));
+        }
+
+        if (participantCount != null)
+        {
+            builder.UpdateTextInput(nameof(LookingForGroupEditModalData.AppointmentParticipantCount), participantCount.Value.ToString());
+        }
+
+        if (string.IsNullOrEmpty(description) == false)
+        {
+            builder.UpdateTextInput(nameof(LookingForGroupEditModalData.AppointmentDescription), description);
+        }
+    }
+
+    /// <summary>
+    /// Deletes the thread and the message of an appointment
+    /// </summary>
+    /// <param name="context">Command context</param>
+    /// <param name="appointmentId">Id of the appointment</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task DeleteAppointment(InteractionContextContainer context, int appointmentId)
+    {
+        var message = await context.DeferProcessing()
+                                   .ConfigureAwait(false);
+
+        var data = _repositoryFactory.GetRepository<LookingForGroupAppointmentRepository>()
+                                     .GetQuery()
+                                     .Where(obj => obj.Id == appointmentId)
+                                     .Select(obj => new
+                                                    {
+                                                        obj.ChannelId,
+                                                        obj.MessageId,
+                                                        obj.ThreadId
+                                                    })
+                                     .FirstOrDefault();
+
+        if (data != null)
+        {
+            if (data.ThreadId is not null
+                && await context.Client
+                                .GetChannelAsync(data.ThreadId.Value)
+                                .ConfigureAwait(false) is IThreadChannel threadChannel)
+            {
+                await threadChannel.DeleteAsync()
+                                   .ConfigureAwait(false);
+            }
+
+            if (await context.Client
+                             .GetChannelAsync(data.ChannelId)
+                             .ConfigureAwait(false) is ITextChannel textChannel)
+            {
+                await textChannel.DeleteMessageAsync(data.MessageId)
+                                 .ConfigureAwait(false);
+            }
+        }
+
+        await message.DeleteAsync()
+                     .ConfigureAwait(false);
     }
 
     #endregion // Methods

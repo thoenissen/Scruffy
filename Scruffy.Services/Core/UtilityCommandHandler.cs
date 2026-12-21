@@ -113,22 +113,7 @@ public class UtilityCommandHandler : LocatedServiceBase
             if (await channel.GetMessageAsync(messageId)
                              .ConfigureAwait(false) is IUserMessage message)
             {
-                var componentsBuilder = new ComponentBuilder();
-
-                foreach (var component in message.Components)
-                {
-                    if (component is ActionRowComponent actionRow)
-                    {
-                        var rowBuilder = new ActionRowBuilder();
-
-                        foreach (var innerComponent in actionRow.Components)
-                        {
-                            rowBuilder.AddComponent(innerComponent.ToBuilder());
-                        }
-
-                        componentsBuilder.AddRow(rowBuilder);
-                    }
-                }
+                var componentsBuilder = CopyActionRows(message);
 
                 var actionRowBuilder = componentsBuilder.ActionRows?.LastOrDefault();
 
@@ -156,6 +141,30 @@ public class UtilityCommandHandler : LocatedServiceBase
     {
         await message.ModifyAsync(obj => obj.Components = new ComponentBuilder().Build())
                      .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Creates a component builder with a copy of the action rows of the given message
+    /// </summary>
+    /// <param name="message">Message</param>
+    /// <returns>Component builder</returns>
+    private static ComponentBuilder CopyActionRows(IUserMessage message)
+    {
+        var componentsBuilder = new ComponentBuilder();
+
+        foreach (var actionRow in message.Components.OfType<ActionRowComponent>())
+        {
+            var rowBuilder = new ActionRowBuilder();
+
+            foreach (var innerComponent in actionRow.Components)
+            {
+                rowBuilder.AddComponent(innerComponent.ToBuilder());
+            }
+
+            componentsBuilder.AddRow(rowBuilder);
+        }
+
+        return componentsBuilder;
     }
 
     #endregion // Methods

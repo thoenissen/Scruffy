@@ -46,9 +46,7 @@ public class AccountAdministrationService : LocatedServiceBase
 
         using (var dbFactory = RepositoryFactory.CreateInstance())
         {
-            var invalidPermissions = new List<(string Name, GuildWars2ApiPermission Permissions)>();
-            var invalidNames = new List<(string Name, string NewName)>();
-            var unknownError = new List<(string Name, string Exception)>();
+            var result = new AccountValidationResult();
 
             var accounts = dbFactory.GetRepository<GuildWarsAccountRepository>()
                                     .GetQuery()
@@ -62,124 +60,10 @@ public class AccountAdministrationService : LocatedServiceBase
 
             foreach (var account in accounts)
             {
-                var connector = new GuildWars2ApiConnector(account.ApiKey);
-
-                await using (connector.ConfigureAwait(false))
-                {
-                    try
-                    {
-                        var tokenInformation = await connector.GetTokenInformationAsync()
-                                                              .ConfigureAwait(false);
-
-                        var permissions = GuildWars2ApiDataConverter.ToPermission(tokenInformation?.Permissions);
-
-                        if (tokenInformation?.Permissions == null
-                            || tokenInformation.Permissions.Contains(TokenInformation.Permission.Account) == false
-                            || tokenInformation.Permissions.Contains(TokenInformation.Permission.Characters) == false
-                            || tokenInformation.Permissions.Contains(TokenInformation.Permission.Progression) == false)
-                        {
-                            invalidPermissions.Add((account.Name, permissions));
-                        }
-                        else
-                        {
-                            var accountInformation = await connector.GetAccountInformationAsync()
-                                                                    .ConfigureAwait(false);
-
-                            if (accountInformation.Name != account.Name)
-                            {
-                                invalidNames.Add((account.Name, accountInformation.Name));
-                            }
-                        }
-
-                        if (account.Permissions != permissions)
-                        {
-                            dbFactory.GetRepository<GuildWarsAccountRepository>()
-                                     .Refresh(obj => obj.Name == account.Name,
-                                              obj => obj.Permissions = permissions);
-                        }
-                    }
-                    catch (MissingGuildWars2ApiPermissionException)
-                    {
-                        invalidPermissions.Add((account.Name, GuildWars2ApiPermission.None));
-                    }
-                    catch (Exception ex)
-                    {
-                        unknownError.Add((account.Name, ex.Message));
-                    }
-                }
+                await ValidateAccount(dbFactory, account.Name, account.ApiKey, account.Permissions, result).ConfigureAwait(false);
             }
 
-            if (invalidPermissions.Count > 0
-                || invalidNames.Count > 0
-                || unknownError.Count > 0)
-            {
-                if (invalidPermissions.Count > 0)
-                {
-                    var sb = new StringBuilder();
-
-                    sb.AppendLine(LocalizationGroup.GetText("ListOfInvalidAccountsPermissions", "The following accounts are invalid or have missing permissions:"));
-                    sb.Append("```");
-
-                    foreach (var (name, permissions) in invalidPermissions)
-                    {
-                        sb.Append(name);
-                        sb.Append(" (");
-                        sb.Append(permissions);
-                        sb.AppendLine(")");
-                    }
-
-                    sb.Append("```");
-
-                    await context.SendMessageAsync(sb.ToString())
-                                 .ConfigureAwait(false);
-                }
-
-                if (invalidNames.Count > 0)
-                {
-                    var sb = new StringBuilder();
-
-                    sb.AppendLine(LocalizationGroup.GetText("ListOfInvalidAccountsNewNames", "The following accounts are renamed"));
-                    sb.Append("```");
-
-                    foreach (var (name, newName) in invalidNames)
-                    {
-                        sb.Append(name);
-                        sb.Append(" -> ");
-                        sb.AppendLine(newName);
-                    }
-
-                    sb.Append("```");
-
-                    await context.SendMessageAsync(sb.ToString())
-                                 .ConfigureAwait(false);
-                }
-
-                if (unknownError.Count > 0)
-                {
-                    var sb = new StringBuilder();
-
-                    sb.AppendLine(LocalizationGroup.GetText("ListOfUnknownErrors", "The following accounts could not be checked"));
-                    sb.Append("```");
-
-                    foreach (var (name, exception) in unknownError)
-                    {
-                        sb.Append(name);
-                        sb.Append(" (");
-                        sb.Append(exception);
-                        sb.AppendLine(")");
-                    }
-
-                    sb.Append("```");
-
-                    await context.SendMessageAsync(sb.ToString())
-                                 .ConfigureAwait(false);
-                }
-            }
-            else
-            {
-                await context.ReplyAsync(LocalizationGroup.GetText("NoInvalidAccounts", "There are no invalid accounts."))
-                             .ConfigureAwait(false);
-            }
+            await PostValidationResult(context, result).ConfigureAwait(false);
         }
     }
 
@@ -258,6 +142,137 @@ public class AccountAdministrationService : LocatedServiceBase
                 await context.ReplyAsync(LocalizationGroup.GetText("NoUnknownUsers", "There are no unknown users in the guild."))
                              .ConfigureAwait(false);
             }
+        }
+    }
+
+    /// <summary>
+    /// Checks if the token has the permissions which are required to validate an account
+    /// </summary>
+    /// <param name="tokenInformation">Token information</param>
+    /// <returns>Are all required permissions available?</returns>
+    private static bool HasRequiredPermissions(TokenInformation tokenInformation)
+    {
+        return tokenInformation?.Permissions != null
+               && tokenInformation.Permissions.Contains(TokenInformation.Permission.Account)
+               && tokenInformation.Permissions.Contains(TokenInformation.Permission.Characters)
+               && tokenInformation.Permissions.Contains(TokenInformation.Permission.Progression);
+    }
+
+    /// <summary>
+    /// Posts a list of accounts as a code block
+    /// </summary>
+    /// <param name="context">Command context</param>
+    /// <param name="title">Title of the list</param>
+    /// <param name="lines">Lines of the list</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private static async Task PostAccountList(InteractionContextContainer context, string title, IEnumerable<string> lines)
+    {
+        var sb = new StringBuilder();
+
+        sb.AppendLine(title);
+        sb.Append("```");
+
+        foreach (var line in lines)
+        {
+            sb.AppendLine(line);
+        }
+
+        sb.Append("```");
+
+        await context.SendMessageAsync(sb.ToString())
+                     .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Validates a single account and refreshes its stored permissions
+    /// </summary>
+    /// <param name="dbFactory">Repository factory</param>
+    /// <param name="name">Name of the account</param>
+    /// <param name="apiKey">API key of the account</param>
+    /// <param name="storedPermissions">Stored permissions of the account</param>
+    /// <param name="result">Result to which the problems of the account are added</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task ValidateAccount(RepositoryFactory dbFactory, string name, string apiKey, GuildWars2ApiPermission storedPermissions, AccountValidationResult result)
+    {
+        var connector = new GuildWars2ApiConnector(apiKey);
+
+        await using (connector.ConfigureAwait(false))
+        {
+            try
+            {
+                var tokenInformation = await connector.GetTokenInformationAsync()
+                                                      .ConfigureAwait(false);
+
+                var permissions = GuildWars2ApiDataConverter.ToPermission(tokenInformation?.Permissions);
+
+                if (HasRequiredPermissions(tokenInformation))
+                {
+                    var accountInformation = await connector.GetAccountInformationAsync()
+                                                            .ConfigureAwait(false);
+
+                    if (accountInformation.Name != name)
+                    {
+                        result.InvalidNames.Add((name, accountInformation.Name));
+                    }
+                }
+                else
+                {
+                    result.InvalidPermissions.Add((name, permissions));
+                }
+
+                if (storedPermissions != permissions)
+                {
+                    dbFactory.GetRepository<GuildWarsAccountRepository>()
+                             .Refresh(obj => obj.Name == name,
+                                      obj => obj.Permissions = permissions);
+                }
+            }
+            catch (MissingGuildWars2ApiPermissionException)
+            {
+                result.InvalidPermissions.Add((name, GuildWars2ApiPermission.None));
+            }
+            catch (Exception ex)
+            {
+                result.UnknownErrors.Add((name, ex.Message));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Posts the result of the account validation
+    /// </summary>
+    /// <param name="context">Command context</param>
+    /// <param name="result">Result</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task PostValidationResult(InteractionContextContainer context, AccountValidationResult result)
+    {
+        if (result.HasProblems == false)
+        {
+            await context.ReplyAsync(LocalizationGroup.GetText("NoInvalidAccounts", "There are no invalid accounts."))
+                         .ConfigureAwait(false);
+
+            return;
+        }
+
+        if (result.InvalidPermissions.Count > 0)
+        {
+            await PostAccountList(context,
+                                  LocalizationGroup.GetText("ListOfInvalidAccountsPermissions", "The following accounts are invalid or have missing permissions:"),
+                                  result.InvalidPermissions.Select(obj => $"{obj.Name} ({obj.Permissions})")).ConfigureAwait(false);
+        }
+
+        if (result.InvalidNames.Count > 0)
+        {
+            await PostAccountList(context,
+                                  LocalizationGroup.GetText("ListOfInvalidAccountsNewNames", "The following accounts are renamed"),
+                                  result.InvalidNames.Select(obj => $"{obj.Name} -> {obj.NewName}")).ConfigureAwait(false);
+        }
+
+        if (result.UnknownErrors.Count > 0)
+        {
+            await PostAccountList(context,
+                                  LocalizationGroup.GetText("ListOfUnknownErrors", "The following accounts could not be checked"),
+                                  result.UnknownErrors.Select(obj => $"{obj.Name} ({obj.Exception})")).ConfigureAwait(false);
         }
     }
 
