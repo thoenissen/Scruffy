@@ -7,6 +7,7 @@ using Scruffy.Data.Entity;
 using Scruffy.Data.Entity.Repositories.Account;
 using Scruffy.Data.Entity.Repositories.General;
 using Scruffy.Data.Entity.Repositories.Guild;
+using Scruffy.Data.Entity.Tables.General;
 using Scruffy.Data.Entity.Tables.Guild;
 using Scruffy.Data.Enumerations.GuildWars2;
 using Scruffy.Services.Discord.Interfaces;
@@ -207,57 +208,18 @@ public class DebugService
                                                 .WithFooter("Scruffy", "https://cdn.discordapp.com/app-icons/838381119585648650/823930922cbe1e5a9fa8552ed4b2a392.png?size=64")
                                                 .WithTimestamp(DateTime.Now);
 
-                var types = logEntries.GroupBy(obj => new
-                                                      {
-                                                          obj.Type,
-                                                          obj.Level
-                                                      })
-                                      .Select(obj => new
-                                                     {
-                                                         GroupKey = obj.Key,
-                                                         Count = obj.Count()
-                                                     });
+                var logEntriesText = GetLogEntriesText(logEntries);
 
-                var stringBuilder = new StringBuilder();
-
-                foreach (var type in types.GroupBy(obj => obj.GroupKey.Type))
+                if (logEntriesText.Length > 0)
                 {
-                    stringBuilder.AppendLine(type.Key.ToString());
-
-                    foreach (var level in type)
-                    {
-                        stringBuilder.AppendLine($" - {level.GroupKey.Level}: {level.Count}");
-                    }
+                    builder.AddField($"Log entries  {date:yyyy-MM-dd}", $"```{Environment.NewLine}{logEntriesText}```");
                 }
 
-                if (stringBuilder.Length > 0)
+                var guildLogEntriesText = GetUnprocessedGuildLogEntriesText(dbFactory);
+
+                if (guildLogEntriesText.Length > 0)
                 {
-                    builder.AddField($"Log entries  {date:yyyy-MM-dd}", $"```{Environment.NewLine}{stringBuilder}```");
-                }
-
-                stringBuilder = new StringBuilder();
-
-                var today = DateTime.Today;
-
-                foreach (var type in dbFactory.GetRepository<GuildLogEntryRepository>()
-                                              .GetQuery()
-                                              .Where(obj => obj.IsProcessed == false
-                                                            && (obj.Type == GuildLogEntryEntity.Types.Stash
-                                                                || obj.Type == GuildLogEntryEntity.Types.Upgrade)
-                                                            && obj.Time < today)
-                                              .GroupBy(obj => obj.Type)
-                                              .Select(obj => new
-                                                             {
-                                                                 Type = obj.Key,
-                                                                 Count = obj.Count()
-                                                             }))
-                {
-                    stringBuilder.AppendLine($"{type.Type}: {type.Count}");
-                }
-
-                if (stringBuilder.Length > 0)
-                {
-                    builder.AddField("Unprocessed guild log entries", $"```{Environment.NewLine}{stringBuilder}```");
+                    builder.AddField("Unprocessed guild log entries", $"```{Environment.NewLine}{guildLogEntriesText}```");
                 }
 
                 await channel.SendMessageAsync(embed: builder.Build())
@@ -290,6 +252,69 @@ public class DebugService
                                               })
                            .ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Get the number of log entries by type and level
+    /// </summary>
+    /// <param name="logEntries">Log entries</param>
+    /// <returns>Overview text</returns>
+    private static string GetLogEntriesText(List<LogEntryEntity> logEntries)
+    {
+        var types = logEntries.GroupBy(obj => new
+                                              {
+                                                  obj.Type,
+                                                  obj.Level
+                                              })
+                              .Select(obj => new
+                                             {
+                                                 GroupKey = obj.Key,
+                                                 Count = obj.Count()
+                                             });
+
+        var stringBuilder = new StringBuilder();
+
+        foreach (var type in types.GroupBy(obj => obj.GroupKey.Type))
+        {
+            stringBuilder.AppendLine(type.Key.ToString());
+
+            foreach (var level in type)
+            {
+                stringBuilder.AppendLine($" - {level.GroupKey.Level}: {level.Count}");
+            }
+        }
+
+        return stringBuilder.ToString();
+    }
+
+    /// <summary>
+    /// Get the number of unprocessed guild log entries by type
+    /// </summary>
+    /// <param name="dbFactory">Repository factory</param>
+    /// <returns>Overview text</returns>
+    private static string GetUnprocessedGuildLogEntriesText(RepositoryFactory dbFactory)
+    {
+        var stringBuilder = new StringBuilder();
+
+        var today = DateTime.Today;
+
+        foreach (var type in dbFactory.GetRepository<GuildLogEntryRepository>()
+                                      .GetQuery()
+                                      .Where(obj => obj.IsProcessed == false
+                                                    && (obj.Type == GuildLogEntryEntity.Types.Stash
+                                                        || obj.Type == GuildLogEntryEntity.Types.Upgrade)
+                                                    && obj.Time < today)
+                                      .GroupBy(obj => obj.Type)
+                                      .Select(obj => new
+                                                     {
+                                                         Type = obj.Key,
+                                                         Count = obj.Count()
+                                                     }))
+        {
+            stringBuilder.AppendLine($"{type.Type}: {type.Count}");
+        }
+
+        return stringBuilder.ToString();
     }
 
     /// <summary>
