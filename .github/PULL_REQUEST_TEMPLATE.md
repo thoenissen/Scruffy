@@ -13,6 +13,6 @@
 ## Review notes
 
 <!--
-What the maintainer has to know or do: an EF Core migration to apply, new SCRUFFY_* settings, risks, trade-offs.
+What the maintainer has to know or do: an EF Core migration to apply, new SCRUFFY_* settings to add to the database, risks, trade-offs.
 Delete this section when there is nothing.
 -->

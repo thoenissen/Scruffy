@@ -6,7 +6,7 @@ Scruffy is a Discord bot and a web application for a Guild Wars 2 guild: raid ap
 
 Everything is English: code, comments, documentation, commit messages, issues, pull requests, reviews, and every agent's chat replies, whatever language the user writes in.
 
-The one exception is text a user of the bot or the web application reads. It is German and lives in `Scruffy.Data/Resources/Languages/de-DE.json`, in a group named after the class that uses it. The code passes an English fallback: `LocalizationGroup.GetText("Key", "English fallback")`. A new text needs both.
+The one exception is text a user of the bot or the web application reads. It is German and lives in `Scruffy.Data/Resources/Languages/de-DE.json`, in a group named after the class that uses it. The code passes an English fallback: `LocalizationGroup.GetText("Key", "English fallback")`. A new text needs both. Names and descriptions of slash commands and their parameters are not localized; they are English in the attributes, for example `[SlashCommand("roles", "Manage your prepared raid roles")]`.
 
 ## Build, test, format
 
@@ -41,7 +41,7 @@ Before a change is complete:
 
 - A typical bot feature runs through a command module in `Scruffy.Commands`, a `*CommandHandler` in `Scruffy.Services`, and a repository from `RepositoryFactory.GetRepository<T>()`.
 - `ServiceProviderContainer` registers classes derived from `LocatedServiceBase`, `SingletonLocatedServiceBase`, `DialogElementBase`, and `LocatedAsyncJob` by itself. Register anything else there by hand.
-- Configuration comes from `SCRUFFY_*` environment variables through `ConfigurationService`.
+- Settings named `SCRUFFY_*` are rows of the `CoreConfigurations` database table, read with `ConfigurationService.GetEntry`, which returns an empty string for a missing row. Only the database connection (`SCRUFFY_DB_*`) and `SCRUFFY_MAINTENANCE_MODE` are environment variables.
 
 ## Code style
 
@@ -77,7 +77,7 @@ The analyzers and the formatter enforce most of the style, so follow the surroun
 
 - **A push to `main` is a release.** It publishes the `latest` Docker images. Work on a branch; only the maintainer merges.
 - **Nothing applies migrations automatically.** A pull request with an EF Core migration says so prominently, because the maintainer has to update the database by hand. Migrations are named `Update<number>`, counting up. Never edit an existing one.
-- **Never commit secrets**: no tokens, passwords, connection strings, or `Docker.env` files. A new setting goes into the pull request description and, if the bot needs it, into `Scruffy.ServiceHosts.Discord/Docker.env.sample` with the value `TODO`.
+- **Never commit secrets**: no tokens, passwords, connection strings, or `Docker.env` files. Name every new setting in the pull request description, without its value, because the maintainer has to add it to the database by hand.
 - **Never get to green by hiding a problem**: no disabled tests, no weakened assertions, no new analyzer suppressions or ruleset changes.
 - **Stay in scope.** Mention unrelated problems you find; do not fix them along the way.
 
