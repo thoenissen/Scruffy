@@ -1,4 +1,5 @@
 using Scruffy.Data.Entity;
+using Scruffy.Data.Json.GuildWars2.Items;
 using Scruffy.Data.Services.Guild;
 using Scruffy.Services.Core;
 using Scruffy.Services.Core.Localization;
@@ -94,80 +95,80 @@ public sealed class GuildWars2ItemValueCalculator : LocatedServiceBase, IDisposa
 
         var item = await _itemData.GetItem(itemId).ConfigureAwait(false);
 
-        if (item != null)
-        {
-            itemValue.Name = item.Name;
-
-            if (itemValue.Value == null)
-            {
-                if (item.Flags?.Any(obj => obj is "SoulbindOnAcquire" or "AccountBound") != true)
-                {
-                    var tradingPostValue = await _itemData.GetTradingPostPrice(itemId).ConfigureAwait(false);
-
-                    if (tradingPostValue?.TradingPostSellValue.UnitPrice > 0)
-                    {
-                        itemValue.Value = tradingPostValue.TradingPostSellValue.UnitPrice;
-                    }
-                    else if (item.VendorValue > 0)
-                    {
-                        itemValue.Value = item.VendorValue.Value;
-                    }
-                }
-
-                if (itemValue.Value == null)
-                {
-                    var recipe = await _itemData.GetRecipe(itemId).ConfigureAwait(false);
-
-                    if (recipe != null)
-                    {
-                        if (recipe.Ingredients?.Count > 0)
-                        {
-                            foreach (var ingredient in recipe.Ingredients)
-                            {
-                                var subItem = await GetValue(ingredient.ItemId, itemValues).ConfigureAwait(false);
-
-                                subItem.Count = ingredient.Count;
-                            }
-                        }
-
-                        if (recipe.GuildIngredients?.Count > 0)
-                        {
-                            foreach (var ingredient in recipe.GuildIngredients)
-                            {
-                                var upgradeItemId = _itemData.GetUpgradeItemId(ingredient.UpgradeId);
-
-                                if (upgradeItemId != null)
-                                {
-                                    var subItem = await GetValue(upgradeItemId.Value, itemValues).ConfigureAwait(false);
-
-                                    subItem.Count = ingredient.Count;
-                                }
-                                else
-                                {
-                                    itemValues.Add(new ItemValue
-                                                   {
-                                                       IsUpgrade = true,
-                                                       Id = ingredient.UpgradeId,
-                                                       Name = "Missing upgrade conversion"
-                                                   });
-                                }
-                            }
-                        }
-                    }
-                    else
-                    {
-                        itemValue.ErrorMessage = "Missing recipe";
-                    }
-                }
-            }
-        }
-        else
+        if (item == null)
         {
             itemValue.Name = "?";
             itemValue.ErrorMessage = "Unknown item";
+
+            return itemValue;
+        }
+
+        itemValue.Name = item.Name;
+        itemValue.Value ??= await GuildWars2ItemMarketValue.GetValue(_itemData, item, itemId).ConfigureAwait(false);
+
+        if (itemValue.Value == null)
+        {
+            await AddIngredients(itemValue, itemValues).ConfigureAwait(false);
         }
 
         return itemValue;
+    }
+
+    /// <summary>
+    /// Add the values of all ingredients of an item
+    /// </summary>
+    /// <param name="itemValue">Item</param>
+    /// <param name="itemValues">Item values</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task AddIngredients(ItemValue itemValue, List<ItemValue> itemValues)
+    {
+        var recipe = await _itemData.GetRecipe(itemValue.Id).ConfigureAwait(false);
+
+        if (recipe == null)
+        {
+            itemValue.ErrorMessage = "Missing recipe";
+
+            return;
+        }
+
+        foreach (var ingredient in recipe.Ingredients ?? [])
+        {
+            var subItem = await GetValue(ingredient.ItemId, itemValues).ConfigureAwait(false);
+
+            subItem.Count = ingredient.Count;
+        }
+
+        foreach (var ingredient in recipe.GuildIngredients ?? [])
+        {
+            await AddGuildIngredient(ingredient, itemValues).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Add the value of a guild upgrade
+    /// </summary>
+    /// <param name="ingredient">Guild upgrade</param>
+    /// <param name="itemValues">Item values</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task AddGuildIngredient(GuildIngredient ingredient, List<ItemValue> itemValues)
+    {
+        var itemId = _itemData.GetUpgradeItemId(ingredient.UpgradeId);
+
+        if (itemId == null)
+        {
+            itemValues.Add(new ItemValue
+                           {
+                               IsUpgrade = true,
+                               Id = ingredient.UpgradeId,
+                               Name = "Missing upgrade conversion"
+                           });
+
+            return;
+        }
+
+        var subItem = await GetValue(itemId.Value, itemValues).ConfigureAwait(false);
+
+        subItem.Count = ingredient.Count;
     }
 
     #endregion // Methods
