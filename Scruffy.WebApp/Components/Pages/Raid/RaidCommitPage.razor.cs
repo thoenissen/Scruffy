@@ -163,6 +163,171 @@ public partial class RaidCommitPage
     }
 
     /// <summary>
+    /// Get the users of a committed appointment
+    /// </summary>
+    /// <param name="dbFactory">Repository factory</param>
+    /// <param name="appointmentId">Id of the appointment</param>
+    /// <param name="experienceLevels">Experience levels</param>
+    /// <param name="fallbackExperienceLevel">Experience level of users without an experience level</param>
+    /// <returns>Users</returns>
+    private static List<RaidCommitUserDTO> GetCommittedUsers(RepositoryFactory dbFactory, long appointmentId, List<RaidExperienceLevelDTO> experienceLevels, RaidExperienceLevelDTO fallbackExperienceLevel)
+    {
+        return dbFactory.GetRepository<RaidRegistrationRepository>()
+                        .GetQuery()
+                        .Where(obj => obj.AppointmentId == appointmentId
+                                      && obj.State != RegistrationState.Removed)
+                        .Select(obj => new
+                                       {
+                                           obj.UserId,
+                                           DiscordAccountId = obj.User
+                                                                 .DiscordAccounts
+                                                                 .Select(obj2 => obj2.Id)
+                                                                 .FirstOrDefault(),
+                                           Name = obj.User.DiscordAccounts
+                                                          .Select(account => account.Members
+                                                                                    .Where(member => member.ServerId == WebAppConfiguration.DiscordServerId)
+                                                                                    .Select(member => member.Name)
+                                                                                    .FirstOrDefault())
+                                                          .FirstOrDefault()
+                                                      ?? obj.User.UserName,
+                                           obj.User.RaidExperienceLevelId,
+                                           obj.State,
+                                           obj.Points,
+                                           obj.IsRoleWishFulfilled
+                                       })
+                        .AsEnumerable()
+                        .Select(entry =>
+                                {
+                                    var experienceLevel = experienceLevels.FirstOrDefault(obj => obj.Id == entry.RaidExperienceLevelId)
+                                                              ?? fallbackExperienceLevel;
+
+                                    var status = entry.State switch
+                                                 {
+                                                     RegistrationState.Played => RaidParticipationStatus.Played,
+                                                     RegistrationState.Substitute => RaidParticipationStatus.Substitute,
+                                                     RegistrationState.NoShow => RaidParticipationStatus.NoShow,
+                                                     RegistrationState.LateRegistration => RaidParticipationStatus.LateRegistration,
+                                                     RegistrationState.Removed => RaidParticipationStatus.Removed,
+                                                     _ => RaidParticipationStatus.Played
+                                                 };
+
+                                    return new RaidCommitUserDTO
+                                           {
+                                               UserId = entry.UserId,
+                                               DiscordAccountId = entry.DiscordAccountId,
+                                               Name = entry.Name,
+                                               ParticipationPoints = experienceLevel.ParticipationPoints,
+                                               Status = status,
+                                               Points = entry.Points,
+                                               ExperienceLevelDescription = experienceLevel.Description,
+                                               IsRoleWishFulfilled = entry.IsRoleWishFulfilled
+                                           };
+                                })
+                        .OrderByDescending(obj => obj.Points)
+                        .ToList();
+    }
+
+    /// <summary>
+    /// Get the users of an appointment which is not yet committed
+    /// </summary>
+    /// <param name="dbFactory">Repository factory</param>
+    /// <param name="appointment">Appointment</param>
+    /// <param name="experienceLevels">Experience levels</param>
+    /// <param name="fallbackExperienceLevel">Experience level of users without an experience level</param>
+    /// <returns>Users</returns>
+    private static List<RaidCommitUserDTO> GetRegisteredUsers(RepositoryFactory dbFactory, RaidAppointmentDTO appointment, List<RaidExperienceLevelDTO> experienceLevels, RaidExperienceLevelDTO fallbackExperienceLevel)
+    {
+        return dbFactory.GetRepository<RaidRegistrationRepository>()
+                        .GetQuery()
+                        .Where(obj => obj.AppointmentId == appointment.Id)
+                        .Select(obj => new
+                                       {
+                                           obj.UserId,
+                                           DiscordAccountId = obj.User
+                                                                 .DiscordAccounts
+                                                                 .Select(obj2 => obj2.Id)
+                                                                 .FirstOrDefault(),
+                                           Name = obj.User.DiscordAccounts
+                                                          .Select(account => account.Members
+                                                                                    .Where(member => member.ServerId == WebAppConfiguration.DiscordServerId)
+                                                                                    .Select(member => member.Name)
+                                                                                    .FirstOrDefault())
+                                                          .FirstOrDefault()
+                                                      ?? obj.User.UserName,
+                                           obj.User.RaidExperienceLevelId,
+                                           obj.LineupExperienceLevelId,
+                                           obj.RegistrationTimeStamp,
+                                           HasRoleWish = obj.RaidRegistrationRoleAssignments.Any()
+                                       })
+                        .AsEnumerable()
+                        .Select(entry =>
+                                {
+                                    var experienceLevel = experienceLevels.FirstOrDefault(obj => obj.Id == entry.RaidExperienceLevelId)
+                                                              ?? fallbackExperienceLevel;
+
+                                    var status = entry.RegistrationTimeStamp > appointment.Deadline
+                                                     ? RaidParticipationStatus.LateRegistration
+                                                     : entry.LineupExperienceLevelId is null
+                                                         ? RaidParticipationStatus.Substitute
+                                                         : RaidParticipationStatus.Played;
+
+                                    return new RaidCommitUserDTO
+                                           {
+                                               UserId = entry.UserId,
+                                               DiscordAccountId = entry.DiscordAccountId,
+                                               Name = entry.Name,
+                                               ParticipationPoints = experienceLevel.ParticipationPoints,
+                                               Status = status,
+                                               ExperienceLevelDescription = experienceLevel.Description,
+                                               IsRoleWishFulfilled = entry.HasRoleWish
+                                                                         ? false
+                                                                         : null
+                                           };
+                                })
+                        .OrderByDescending(obj => obj.Points)
+                        .ToList();
+    }
+
+    /// <summary>
+    /// Get all guild members
+    /// </summary>
+    /// <param name="dbFactory">Repository factory</param>
+    /// <param name="experienceLevels">Experience levels</param>
+    /// <param name="fallbackExperienceLevel">Experience level of users without an experience level</param>
+    /// <returns>Guild members</returns>
+    private static List<RaidCommitUserDTO> GetGuildMembers(RepositoryFactory dbFactory, List<RaidExperienceLevelDTO> experienceLevels, RaidExperienceLevelDTO fallbackExperienceLevel)
+    {
+        return dbFactory.GetRepository<DiscordServerMemberRepository>()
+                        .GetQuery()
+                        .Where(obj => obj.ServerId == WebAppConfiguration.DiscordServerId)
+                        .Select(obj => new
+                                       {
+                                           obj.AccountId,
+                                           obj.Name,
+                                           obj.Account.UserId,
+                                           obj.Account.User.RaidExperienceLevelId
+                                       })
+                        .AsEnumerable()
+                        .Select(obj =>
+                                {
+                                    var experienceLevel = experienceLevels.FirstOrDefault(level => level.Id == obj.RaidExperienceLevelId)
+                                                              ?? fallbackExperienceLevel;
+
+                                    return new RaidCommitUserDTO
+                                           {
+                                               UserId = obj.UserId,
+                                               DiscordAccountId = obj.AccountId,
+                                               Name = obj.Name,
+                                               ParticipationPoints = experienceLevel.ParticipationPoints,
+                                               Status = RaidParticipationStatus.Substitute,
+                                               ExperienceLevelDescription = experienceLevel.Description
+                                           };
+                                })
+                        .OrderBy(obj => obj.Name)
+                        .ToList();
+    }
+
+    /// <summary>
     /// Remove a user from the commit list
     /// </summary>
     /// <param name="user">User to remove</param>
@@ -274,170 +439,15 @@ public partial class RaidCommitPage
         {
             using (var dbFactory = RepositoryFactory.CreateInstance())
             {
-                foreach (var commitUser in _users)
-                {
-                    dbFactory.GetRepository<RaidRegistrationRepository>()
-                             .AddOrRefresh(obj => obj.AppointmentId == _appointmentId.Value
-                                                  && obj.UserId == commitUser.UserId,
-                                           obj =>
-                                           {
-                                               if (obj.Id == 0)
-                                               {
-                                                   obj.AppointmentId = _appointmentId.Value;
-                                                   obj.RegistrationTimeStamp = DateTime.Now;
-                                                   obj.UserId = commitUser.UserId;
-                                               }
+                SaveRegistrations(dbFactory);
+                RefreshCurrentPoints(dbFactory);
 
-                                               obj.State = commitUser.Status switch
-                                                           {
-                                                               RaidParticipationStatus.Played => RegistrationState.Played,
-                                                               RaidParticipationStatus.Substitute => RegistrationState.Substitute,
-                                                               RaidParticipationStatus.NoShow => RegistrationState.NoShow,
-                                                               RaidParticipationStatus.LateRegistration => RegistrationState.LateRegistration,
-                                                               RaidParticipationStatus.Removed => RegistrationState.Removed,
-                                                               _ => obj.State
-                                                           };
-                                               obj.Points = commitUser.Points;
-                                               obj.IsRoleWishFulfilled = commitUser.IsRoleWishFulfilled;
-                                           });
-                }
-
-                dbFactory.GetRepository<RaidRegistrationRepository>()
-                         .RefreshRange(obj => obj.AppointmentId == _appointmentId.Value
-                                              && obj.Points == null,
-                                       obj =>
-                                       {
-                                           obj.Points = 0;
-                                           obj.State = RegistrationState.Removed;
-                                       });
-
-                var dateLimit = _appointmentTimeStamp.Value.AddDays(-7 * 15);
-
-                var users = dbFactory.GetRepository<RaidRegistrationRepository>()
-                                     .GetQuery()
-                                     .Where(obj => obj.Points != null
-                                                   && obj.RaidAppointment.TimeStamp > dateLimit)
-                                     .Select(obj => new
-                                                    {
-                                                        obj.UserId,
-                                                        obj.RaidAppointment.TimeStamp,
-                                                        obj.Points
-                                                    })
-                                     .AsEnumerable()
-                                     .GroupBy(obj => obj.UserId)
-                                     .Select(obj => new
-                                                    {
-                                                        UserId = obj.Key,
-                                                        Points = obj.Select(obj2 => new
-                                                                                    {
-                                                                                        obj2.TimeStamp,
-                                                                                        obj2.Points
-                                                                                    })
-                                                    })
-                                     .ToList();
-
-                dbFactory.GetRepository<RaidCurrentUserPointsRepository>()
-                         .RefreshRange(obj => true,
-                                       obj =>
-                                       {
-                                           var user = users.FirstOrDefault(obj2 => obj2.UserId == obj.UserId);
-
-                                           if (user != null)
-                                           {
-                                               obj.Points = user.Points.Sum(obj2 =>
-                                                                            {
-                                                                                var points = 0.0;
-
-                                                                                if (obj2.Points != null)
-                                                                                {
-                                                                                    var weekCount = (_appointmentTimeStamp.Value - obj2.TimeStamp).Days / 7;
-
-                                                                                    points = Math.Pow(10, -(weekCount - 15) / 14.6) * obj2.Points.Value;
-                                                                                }
-
-                                                                                return points;
-                                                                            })
-                                                            / 66.147532745646117;
-
-                                               users.Remove(user);
-                                           }
-                                           else
-                                           {
-                                               obj.Points = 0;
-                                           }
-                                       });
-
-                foreach (var user in users)
-                {
-                    dbFactory.GetRepository<RaidCurrentUserPointsRepository>()
-                             .Add(new RaidCurrentUserPointsEntity
-                                  {
-                                      UserId = user.UserId,
-                                      Points = user.Points.Sum(obj2 =>
-                                                               {
-                                                                   var points = 0.0;
-
-                                                                   if (obj2.Points != null)
-                                                                   {
-                                                                       var weekCount = (_appointmentTimeStamp.Value - obj2.TimeStamp).Days / 7;
-
-                                                                       points = Math.Pow(10, -(weekCount - 15) / 14.6) * obj2.Points.Value;
-                                                                   }
-
-                                                                   return points;
-                                                               })
-                                               / 66.147532745646117
-                                  });
-                }
-
-                dbFactory.GetRepository<RaidCurrentUserPointsRepository>()
-                         .RemoveRange(obj => obj.Points <= 0.0);
-
-                var nextAppointment = new RaidAppointmentEntity();
-
-                dbFactory.GetRepository<RaidAppointmentRepository>()
-                         .Refresh(obj => obj.Id == _appointmentId.Value,
-                                  obj =>
-                                  {
-                                      obj.IsCommitted = true;
-
-                                      nextAppointment.ConfigurationId = obj.ConfigurationId;
-                                      nextAppointment.TemplateId = obj.TemplateId;
-                                      nextAppointment.TimeStamp = obj.TimeStamp.AddDays(7);
-                                      nextAppointment.Deadline = obj.Deadline.AddDays(7);
-                                      nextAppointment.GroupCount = 1;
-                                  });
-
-                dbFactory.GetRepository<RaidAppointmentRepository>()
-                         .Add(nextAppointment);
+                var nextAppointment = CreateNextAppointment(dbFactory);
 
                 await DiscordBotConnector.ScheduleRaidMessageRefreshAsync(nextAppointment.ConfigurationId, nextAppointment.Deadline, nextAppointment.TimeStamp)
                                          .ConfigureAwait(false);
 
-                var calendarAppointmentId = dbFactory.GetRepository<CalendarAppointmentRepository>()
-                                                     .GetQuery()
-                                                     .Where(obj => obj.TimeStamp == _appointmentTimeStamp.Value)
-                                                     .Select(obj => obj.Id)
-                                                     .FirstOrDefault();
-
-                if (calendarAppointmentId > 0)
-                {
-                    foreach (var userId in dbFactory.GetRepository<RaidRegistrationRepository>()
-                                                    .GetQuery()
-                                                    .Where(obj => obj.AppointmentId == _appointmentId.Value)
-                                                    .Select(obj => obj.UserId)
-                                                    .ToList())
-                    {
-                        dbFactory.GetRepository<CalendarAppointmentParticipantRepository>()
-                                 .AddOrRefresh(obj => obj.AppointmentId == calendarAppointmentId
-                                                      && obj.UserId == userId,
-                                               obj =>
-                                               {
-                                                   obj.AppointmentId = calendarAppointmentId;
-                                                   obj.UserId = userId;
-                                               });
-                    }
-                }
+                AddCalendarParticipants(dbFactory);
 
                 if (_configurationId != null)
                 {
@@ -459,6 +469,199 @@ public partial class RaidCommitPage
     }
 
     /// <summary>
+    /// Save the registrations of the committed users
+    /// </summary>
+    /// <param name="dbFactory">Repository factory</param>
+    private void SaveRegistrations(RepositoryFactory dbFactory)
+    {
+        foreach (var commitUser in _users)
+        {
+            dbFactory.GetRepository<RaidRegistrationRepository>()
+                     .AddOrRefresh(obj => obj.AppointmentId == _appointmentId.Value
+                                          && obj.UserId == commitUser.UserId,
+                                   obj =>
+                                   {
+                                       if (obj.Id == 0)
+                                       {
+                                           obj.AppointmentId = _appointmentId.Value;
+                                           obj.RegistrationTimeStamp = DateTime.Now;
+                                           obj.UserId = commitUser.UserId;
+                                       }
+
+                                       obj.State = commitUser.Status switch
+                                                   {
+                                                       RaidParticipationStatus.Played => RegistrationState.Played,
+                                                       RaidParticipationStatus.Substitute => RegistrationState.Substitute,
+                                                       RaidParticipationStatus.NoShow => RegistrationState.NoShow,
+                                                       RaidParticipationStatus.LateRegistration => RegistrationState.LateRegistration,
+                                                       RaidParticipationStatus.Removed => RegistrationState.Removed,
+                                                       _ => obj.State
+                                                   };
+                                       obj.Points = commitUser.Points;
+                                       obj.IsRoleWishFulfilled = commitUser.IsRoleWishFulfilled;
+                                   });
+        }
+
+        dbFactory.GetRepository<RaidRegistrationRepository>()
+                 .RefreshRange(obj => obj.AppointmentId == _appointmentId.Value
+                                      && obj.Points == null,
+                               obj =>
+                               {
+                                   obj.Points = 0;
+                                   obj.State = RegistrationState.Removed;
+                               });
+    }
+
+    /// <summary>
+    /// Refresh the current points of all users
+    /// </summary>
+    /// <param name="dbFactory">Repository factory</param>
+    private void RefreshCurrentPoints(RepositoryFactory dbFactory)
+    {
+        var dateLimit = _appointmentTimeStamp.Value.AddDays(-7 * 15);
+
+        var users = dbFactory.GetRepository<RaidRegistrationRepository>()
+                             .GetQuery()
+                             .Where(obj => obj.Points != null
+                                           && obj.RaidAppointment.TimeStamp > dateLimit)
+                             .Select(obj => new
+                                            {
+                                                obj.UserId,
+                                                obj.RaidAppointment.TimeStamp,
+                                                obj.Points
+                                            })
+                             .AsEnumerable()
+                             .GroupBy(obj => obj.UserId)
+                             .Select(obj => new
+                                            {
+                                                UserId = obj.Key,
+                                                Points = obj.Select(obj2 => new
+                                                                            {
+                                                                                obj2.TimeStamp,
+                                                                                obj2.Points
+                                                                            })
+                                            })
+                             .ToList();
+
+        dbFactory.GetRepository<RaidCurrentUserPointsRepository>()
+                 .RefreshRange(obj => true,
+                               obj =>
+                               {
+                                   var user = users.FirstOrDefault(obj2 => obj2.UserId == obj.UserId);
+
+                                   if (user != null)
+                                   {
+                                       obj.Points = user.Points.Sum(obj2 =>
+                                                                    {
+                                                                        var points = 0.0;
+
+                                                                        if (obj2.Points != null)
+                                                                        {
+                                                                            var weekCount = (_appointmentTimeStamp.Value - obj2.TimeStamp).Days / 7;
+
+                                                                            points = Math.Pow(10, -(weekCount - 15) / 14.6) * obj2.Points.Value;
+                                                                        }
+
+                                                                        return points;
+                                                                    })
+                                                    / 66.147532745646117;
+
+                                       users.Remove(user);
+                                   }
+                                   else
+                                   {
+                                       obj.Points = 0;
+                                   }
+                               });
+
+        foreach (var user in users)
+        {
+            dbFactory.GetRepository<RaidCurrentUserPointsRepository>()
+                     .Add(new RaidCurrentUserPointsEntity
+                          {
+                              UserId = user.UserId,
+                              Points = user.Points.Sum(obj2 =>
+                                                       {
+                                                           var points = 0.0;
+
+                                                           if (obj2.Points != null)
+                                                           {
+                                                               var weekCount = (_appointmentTimeStamp.Value - obj2.TimeStamp).Days / 7;
+
+                                                               points = Math.Pow(10, -(weekCount - 15) / 14.6) * obj2.Points.Value;
+                                                           }
+
+                                                           return points;
+                                                       })
+                                       / 66.147532745646117
+                          });
+        }
+
+        dbFactory.GetRepository<RaidCurrentUserPointsRepository>()
+                 .RemoveRange(obj => obj.Points <= 0.0);
+    }
+
+    /// <summary>
+    /// Mark the appointment as committed and create the appointment of the next week
+    /// </summary>
+    /// <param name="dbFactory">Repository factory</param>
+    /// <returns>Next appointment</returns>
+    private RaidAppointmentEntity CreateNextAppointment(RepositoryFactory dbFactory)
+    {
+        var nextAppointment = new RaidAppointmentEntity();
+
+        dbFactory.GetRepository<RaidAppointmentRepository>()
+                 .Refresh(obj => obj.Id == _appointmentId.Value,
+                          obj =>
+                          {
+                              obj.IsCommitted = true;
+
+                              nextAppointment.ConfigurationId = obj.ConfigurationId;
+                              nextAppointment.TemplateId = obj.TemplateId;
+                              nextAppointment.TimeStamp = obj.TimeStamp.AddDays(7);
+                              nextAppointment.Deadline = obj.Deadline.AddDays(7);
+                              nextAppointment.GroupCount = 1;
+                          });
+
+        dbFactory.GetRepository<RaidAppointmentRepository>()
+                 .Add(nextAppointment);
+
+        return nextAppointment;
+    }
+
+    /// <summary>
+    /// Add the raid users to the matching calendar appointment
+    /// </summary>
+    /// <param name="dbFactory">Repository factory</param>
+    private void AddCalendarParticipants(RepositoryFactory dbFactory)
+    {
+        var calendarAppointmentId = dbFactory.GetRepository<CalendarAppointmentRepository>()
+                                             .GetQuery()
+                                             .Where(obj => obj.TimeStamp == _appointmentTimeStamp.Value)
+                                             .Select(obj => obj.Id)
+                                             .FirstOrDefault();
+
+        if (calendarAppointmentId > 0)
+        {
+            foreach (var userId in dbFactory.GetRepository<RaidRegistrationRepository>()
+                                            .GetQuery()
+                                            .Where(obj => obj.AppointmentId == _appointmentId.Value)
+                                            .Select(obj => obj.UserId)
+                                            .ToList())
+            {
+                dbFactory.GetRepository<CalendarAppointmentParticipantRepository>()
+                         .AddOrRefresh(obj => obj.AppointmentId == calendarAppointmentId
+                                              && obj.UserId == userId,
+                                       obj =>
+                                       {
+                                           obj.AppointmentId = calendarAppointmentId;
+                                           obj.UserId = userId;
+                                       });
+            }
+        }
+    }
+
+    /// <summary>
     /// Load the user data for the given appointment
     /// </summary>
     /// <param name="appointment">Appointment to load</param>
@@ -473,12 +676,12 @@ public partial class RaidCommitPage
         {
             var experienceLevels = dbFactory.GetRepository<RaidExperienceLevelRepository>()
                                             .GetQuery()
-                                            .Select(obj => new
+                                            .Select(obj => new RaidExperienceLevelDTO
                                                            {
-                                                               obj.Id,
-                                                               obj.Description,
-                                                               obj.Rank,
-                                                               obj.ParticipationPoints
+                                                               Id = obj.Id,
+                                                               Description = obj.Description,
+                                                               Rank = obj.Rank,
+                                                               ParticipationPoints = obj.ParticipationPoints
                                                            })
                                             .ToList();
 
@@ -487,142 +690,13 @@ public partial class RaidCommitPage
 
             if (_isReadOnly)
             {
-                _users = dbFactory.GetRepository<RaidRegistrationRepository>()
-                                  .GetQuery()
-                                  .Where(obj => obj.AppointmentId == appointment.Id
-                                                && obj.State != RegistrationState.Removed)
-                                  .Select(obj => new
-                                                 {
-                                                     obj.UserId,
-                                                     DiscordAccountId = obj.User
-                                                                           .DiscordAccounts
-                                                                           .Select(obj2 => obj2.Id)
-                                                                           .FirstOrDefault(),
-                                                     Name = obj.User.DiscordAccounts
-                                                                    .Select(account => account.Members
-                                                                                              .Where(member => member.ServerId == WebAppConfiguration.DiscordServerId)
-                                                                                              .Select(member => member.Name)
-                                                                                              .FirstOrDefault())
-                                                                    .FirstOrDefault()
-                                                                ?? obj.User.UserName,
-                                                     obj.User.RaidExperienceLevelId,
-                                                     obj.State,
-                                                     obj.Points,
-                                                     obj.IsRoleWishFulfilled
-                                                 })
-                                  .AsEnumerable()
-                                  .Select(entry =>
-                                          {
-                                              var experienceLevel = experienceLevels.FirstOrDefault(obj => obj.Id == entry.RaidExperienceLevelId)
-                                                                        ?? fallbackExperienceLevel;
-
-                                              var status = entry.State switch
-                                                           {
-                                                               RegistrationState.Played => RaidParticipationStatus.Played,
-                                                               RegistrationState.Substitute => RaidParticipationStatus.Substitute,
-                                                               RegistrationState.NoShow => RaidParticipationStatus.NoShow,
-                                                               RegistrationState.LateRegistration => RaidParticipationStatus.LateRegistration,
-                                                               RegistrationState.Removed => RaidParticipationStatus.Removed,
-                                                               _ => RaidParticipationStatus.Played
-                                                           };
-
-                                              return new RaidCommitUserDTO
-                                                     {
-                                                         UserId = entry.UserId,
-                                                         DiscordAccountId = entry.DiscordAccountId,
-                                                         Name = entry.Name,
-                                                         ParticipationPoints = experienceLevel.ParticipationPoints,
-                                                         Status = status,
-                                                         Points = entry.Points,
-                                                         ExperienceLevelDescription = experienceLevel.Description,
-                                                         IsRoleWishFulfilled = entry.IsRoleWishFulfilled
-                                                     };
-                                          })
-                                  .OrderByDescending(obj => obj.Points)
-                                  .ToList();
-
+                _users = GetCommittedUsers(dbFactory, appointment.Id, experienceLevels, fallbackExperienceLevel);
                 _allGuildMembers = null;
             }
             else
             {
-                _users = dbFactory.GetRepository<RaidRegistrationRepository>()
-                                  .GetQuery()
-                                  .Where(obj => obj.AppointmentId == appointment.Id)
-                                  .Select(obj => new
-                                                 {
-                                                     obj.UserId,
-                                                     DiscordAccountId = obj.User
-                                                                           .DiscordAccounts
-                                                                           .Select(obj2 => obj2.Id)
-                                                                           .FirstOrDefault(),
-                                                     Name = obj.User.DiscordAccounts
-                                                                    .Select(account => account.Members
-                                                                                              .Where(member => member.ServerId == WebAppConfiguration.DiscordServerId)
-                                                                                              .Select(member => member.Name)
-                                                                                              .FirstOrDefault())
-                                                                    .FirstOrDefault()
-                                                                ?? obj.User.UserName,
-                                                     obj.User.RaidExperienceLevelId,
-                                                     obj.LineupExperienceLevelId,
-                                                     obj.RegistrationTimeStamp,
-                                                     HasRoleWish = obj.RaidRegistrationRoleAssignments.Any()
-                                                 })
-                                  .AsEnumerable()
-                                  .Select(entry =>
-                                          {
-                                              var experienceLevel = experienceLevels.FirstOrDefault(obj => obj.Id == entry.RaidExperienceLevelId)
-                                                                        ?? fallbackExperienceLevel;
-
-                                              var status = entry.RegistrationTimeStamp > appointment.Deadline
-                                                               ? RaidParticipationStatus.LateRegistration
-                                                               : entry.LineupExperienceLevelId is null
-                                                                   ? RaidParticipationStatus.Substitute
-                                                                   : RaidParticipationStatus.Played;
-
-                                              return new RaidCommitUserDTO
-                                                     {
-                                                         UserId = entry.UserId,
-                                                         DiscordAccountId = entry.DiscordAccountId,
-                                                         Name = entry.Name,
-                                                         ParticipationPoints = experienceLevel.ParticipationPoints,
-                                                         Status = status,
-                                                         ExperienceLevelDescription = experienceLevel.Description,
-                                                         IsRoleWishFulfilled = entry.HasRoleWish
-                                                                                   ? false
-                                                                                   : null
-                                                     };
-                                          })
-                                  .OrderByDescending(obj => obj.Points)
-                                  .ToList();
-
-                _allGuildMembers = dbFactory.GetRepository<DiscordServerMemberRepository>()
-                                            .GetQuery()
-                                            .Where(obj => obj.ServerId == WebAppConfiguration.DiscordServerId)
-                                            .Select(obj => new
-                                                           {
-                                                               obj.AccountId,
-                                                               obj.Name,
-                                                               obj.Account.UserId,
-                                                               obj.Account.User.RaidExperienceLevelId
-                                                           })
-                                            .AsEnumerable()
-                                            .Select(obj =>
-                                                    {
-                                                        var experienceLevel = experienceLevels.FirstOrDefault(level => level.Id == obj.RaidExperienceLevelId)
-                                                                                  ?? fallbackExperienceLevel;
-
-                                                        return new RaidCommitUserDTO
-                                                               {
-                                                                   UserId = obj.UserId,
-                                                                   DiscordAccountId = obj.AccountId,
-                                                                   Name = obj.Name,
-                                                                   ParticipationPoints = experienceLevel.ParticipationPoints,
-                                                                   Status = RaidParticipationStatus.Substitute,
-                                                                   ExperienceLevelDescription = experienceLevel.Description
-                                                               };
-                                                    })
-                                            .OrderBy(obj => obj.Name)
-                                            .ToList();
+                _users = GetRegisteredUsers(dbFactory, appointment, experienceLevels, fallbackExperienceLevel);
+                _allGuildMembers = GetGuildMembers(dbFactory, experienceLevels, fallbackExperienceLevel);
             }
         }
     }
