@@ -106,6 +106,17 @@ public class LogCommandHandler : LocatedServiceBase
     #region Public methods
 
     /// <summary>
+    /// Builds the sub title of a player group. It is indented with an en space (U+2002) and a four-per-em space (U+2005) instead of ASCII spaces.
+    /// </summary>
+    /// <param name="groupName">Name of the player group</param>
+    /// <param name="isIndented">Whether the sub title is indented by an additional level</param>
+    /// <returns>Sub title</returns>
+    public static string BuildPlayerGroupTitle(string groupName, bool isIndented)
+    {
+        return $"{(isIndented ? "\u2002" : string.Empty)}\u2005└ {groupName}";
+    }
+
+    /// <summary>
     /// Check logs of a given user
     /// </summary>
     /// <param name="context">Context</param>
@@ -1044,13 +1055,7 @@ public class LogCommandHandler : LocatedServiceBase
     /// <param name="hasChallengeTries">Whether there are challenge mode tries</param>
     private void WritePlayerGroupTitle(StringBuilder reports, PlayerGroup group, List<Upload> uploads, bool summarize, bool hasNormalTries, bool hasChallengeTries)
     {
-        if (hasChallengeTries)
-        {
-            reports.Append(' ');
-        }
-
-        reports.Append(" └ ");
-        reports.Append(LocalizationGroup.GetFormattedText("DpsReportPlayerGroup", "Group {0}", group.Id));
+        reports.Append(BuildPlayerGroupTitle(LocalizationGroup.GetFormattedText("DpsReportPlayerGroup", "Group {0}", group.Id), hasChallengeTries));
 
         WriteFails(reports, uploads, summarize, hasNormalTries, hasChallengeTries);
 
@@ -1178,7 +1183,7 @@ public class LogCommandHandler : LocatedServiceBase
 
         if (hasMultipleGroups)
         {
-            fieldTitle += $"{Environment.NewLine} └ {LocalizationGroup.GetFormattedText("DpsReportPlayerGroup", "Group {0}", playerGroup.Id)}";
+            fieldTitle += Environment.NewLine + BuildPlayerGroupTitle(LocalizationGroup.GetFormattedText("DpsReportPlayerGroup", "Group {0}", playerGroup.Id), false);
         }
 
         var reports = new StringBuilder();
