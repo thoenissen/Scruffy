@@ -4,8 +4,10 @@ using Discord;
 
 using Scruffy.Data.Entity;
 using Scruffy.Data.Entity.Repositories.GuildWars2.DpsReports;
+using Scruffy.Data.Enumerations.DpsReport;
 using Scruffy.Data.Enumerations.GuildWars2;
 using Scruffy.Data.Extensions;
+using Scruffy.Data.Services.DpsReport;
 using Scruffy.Services.Core;
 using Scruffy.Services.Core.Localization;
 using Scruffy.Services.CoreData;
@@ -113,74 +115,145 @@ public class LogBetaCommandHandler : LocatedServiceBase
 
         var encounters = _dpsReportReportGenerator.GetEncounters(user.Id, date, date.AddDays(1));
 
+        await SendComponents(context, dayTitle, BuildEncounterComponents(encounters)).ConfigureAwait(false);
+    }
+
+    #endregion // Commands
+
+    #region Methods
+
+    /// <summary>
+    /// Parses the day from the given dayString
+    /// </summary>
+    /// <param name="dayString">Day to parse</param>
+    /// <returns>Parsed day</returns>
+    private DateOnly ParseDay(string dayString)
+    {
+        if (string.IsNullOrWhiteSpace(dayString) == false
+            && DateOnly.TryParseExact(dayString, _dateFormats, null, DateTimeStyles.None, out var day))
+        {
+            return day;
+        }
+
+        return DateOnly.FromDateTime(DateTime.Today.Date);
+    }
+
+    /// <summary>
+    /// Imports logs from dps.report
+    /// </summary>
+    /// <param name="context">Context container</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task ImportLogs(IContextContainer context)
+    {
+        var user = await _userManagementService.GetUserByDiscordAccountId(context.User)
+                                               .ConfigureAwait(false);
+
+        await _importer.Import(user.Id)
+                       .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Builds the components with all encounters
+    /// </summary>
+    /// <param name="encounters">Encounters</param>
+    /// <returns>Container with the components</returns>
+    private ContainerBuilder BuildEncounterComponents(Dictionary<DpsReportEncounterKey, List<DpsReportEncounterData>> encounters)
+    {
         var components = new ContainerBuilder();
 
-        if (encounters.Count > 0)
+        if (encounters.Count == 0)
         {
-            var entryBuilder = new StringBuilder();
+            return components.WithTextDisplay(LocalizationGroup.GetText("NoLogsMessage", "There are no logs available."))
+                             .WithSeparator();
+        }
 
-            foreach (var encounterGroup in encounters.GroupBy(encounter => encounter.Key.Group).OrderBy(encounter => encounter.Key))
+        foreach (var encounterGroup in encounters.GroupBy(encounter => encounter.Key.Group).OrderBy(encounter => encounter.Key))
+        {
+            AddEncounterGroup(components, encounterGroup);
+        }
+
+        return components;
+    }
+
+    /// <summary>
+    /// Adds the encounters of a group
+    /// </summary>
+    /// <param name="components">Container to add the encounters to</param>
+    /// <param name="encounterGroup">Encounters of the group</param>
+    private void AddEncounterGroup(ContainerBuilder components, IGrouping<DpsReportGroup, KeyValuePair<DpsReportEncounterKey, List<DpsReportEncounterData>>> encounterGroup)
+    {
+        var entryBuilder = new StringBuilder();
+        var lineCounter = 0;
+
+        entryBuilder.Append("# ");
+        entryBuilder.Append(encounterGroup.Key.ToEmote());
+        entryBuilder.AppendLine(encounterGroup.Key.ToDisplayString());
+
+        components.WithTextDisplay(entryBuilder.ToString())
+                  .WithSeparator();
+
+        entryBuilder.Clear();
+
+        foreach (var encounterSubGroup in encounterGroup.GroupBy(group => group.Key.SubGroup))
+        {
+            var subGroup = encounterSubGroup.Key.ToDisplayString();
+
+            if (string.IsNullOrWhiteSpace(subGroup) == false)
             {
-                var lineCounter = 0;
+                entryBuilder.Append("**");
+                entryBuilder.Append(subGroup);
+                entryBuilder.AppendLine("**");
+            }
 
-                entryBuilder.Clear();
+            foreach (var encounter in encounterSubGroup.GroupBy(encounter => encounter.Key.Encounter))
+            {
+                entryBuilder.Append("> ");
+                entryBuilder.AppendLine(encounter.Key.ToDisplayString());
 
-                entryBuilder.Append("# ");
-                entryBuilder.Append(encounterGroup.Key.ToEmote());
-                entryBuilder.AppendLine(encounterGroup.Key.ToDisplayString());
-
-                components.WithTextDisplay(entryBuilder.ToString())
-                          .WithSeparator();
-
-                entryBuilder.Clear();
-
-                foreach (var encounterSubGroup in encounterGroup.GroupBy(group => group.Key.SubGroup))
+                foreach (var report in encounter.SelectMany(entry => entry.Value))
                 {
-                    var subGroup = encounterSubGroup.Key.ToDisplayString();
+                    AppendReport(entryBuilder, report);
 
-                    if (string.IsNullOrWhiteSpace(subGroup) == false)
+                    if (++lineCounter > 40)
                     {
-                        entryBuilder.Append("**");
-                        entryBuilder.Append(subGroup);
-                        entryBuilder.AppendLine("**");
+                        components.WithTextDisplay(entryBuilder.ToString());
+
+                        entryBuilder.Clear();
+                        lineCounter = 0;
                     }
-
-                    foreach (var encounter in encounterSubGroup.GroupBy(encounter => encounter.Key.Encounter))
-                    {
-                        entryBuilder.Append("> ");
-                        entryBuilder.AppendLine(encounter.Key.ToDisplayString());
-
-                        foreach (var report in encounter.SelectMany(entry => entry.Value))
-                        {
-                            entryBuilder.Append("> ");
-                            entryBuilder.Append(report.IsSuccess ? "<:s:1474776706677215513> " : "<:f:1474776707792896081> ");
-                            entryBuilder.Append("[");
-                            entryBuilder.Append(report.EncounterTime.ToString("t", LocalizationGroup.CultureInfo));
-                            entryBuilder.Append(" ⧉](");
-                            entryBuilder.Append(report.PermaLink);
-                            entryBuilder.AppendLine(")");
-
-                            if (++lineCounter > 40)
-                            {
-                                components.WithTextDisplay(entryBuilder.ToString());
-
-                                entryBuilder.Clear();
-                                lineCounter = 0;
-                            }
-                        }
-                    }
-
-                    components.WithTextDisplay(entryBuilder.ToString());
-                    entryBuilder.Clear();
                 }
             }
-        }
-        else
-        {
-            components.WithTextDisplay(LocalizationGroup.GetText("NoLogsMessage", "There are no logs available."))
-                      .WithSeparator();
-        }
 
+            components.WithTextDisplay(entryBuilder.ToString());
+            entryBuilder.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Appends the line of a report
+    /// </summary>
+    /// <param name="entryBuilder">Builder to append the line to</param>
+    /// <param name="report">Report</param>
+    private void AppendReport(StringBuilder entryBuilder, DpsReportEncounterData report)
+    {
+        entryBuilder.Append("> ");
+        entryBuilder.Append(report.IsSuccess ? "<:s:1474776706677215513> " : "<:f:1474776707792896081> ");
+        entryBuilder.Append("[");
+        entryBuilder.Append(report.EncounterTime.ToString("t", LocalizationGroup.CultureInfo));
+        entryBuilder.Append(" ⧉](");
+        entryBuilder.Append(report.PermaLink);
+        entryBuilder.AppendLine(")");
+    }
+
+    /// <summary>
+    /// Sends the components, split into as many messages as necessary
+    /// </summary>
+    /// <param name="context">Context container</param>
+    /// <param name="dayTitle">Title of the day</param>
+    /// <param name="components">Container with the components to be sent</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task SendComponents(IContextContainer context, string dayTitle, ContainerBuilder components)
+    {
         var currentComponentsCount = 2;
         var textSize = 0;
         var currentComponents = new ContainerBuilder().WithTextDisplay($"# {dayTitle}")
@@ -223,40 +296,6 @@ public class LogBetaCommandHandler : LocatedServiceBase
             await context.SendMessageAsync(components: new ComponentBuilderV2().AddComponent(currentComponents).Build())
                          .ConfigureAwait(false);
         }
-    }
-
-    #endregion // Commands
-
-    #region Methods
-
-    /// <summary>
-    /// Parses the day from the given dayString
-    /// </summary>
-    /// <param name="dayString">Day to parse</param>
-    /// <returns>Parsed day</returns>
-    private DateOnly ParseDay(string dayString)
-    {
-        if (string.IsNullOrWhiteSpace(dayString) == false
-            && DateOnly.TryParseExact(dayString, _dateFormats, null, DateTimeStyles.None, out var day))
-        {
-            return day;
-        }
-
-        return DateOnly.FromDateTime(DateTime.Today.Date);
-    }
-
-    /// <summary>
-    /// Imports logs from dps.report
-    /// </summary>
-    /// <param name="context">Context container</param>
-    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
-    private async Task ImportLogs(IContextContainer context)
-    {
-        var user = await _userManagementService.GetUserByDiscordAccountId(context.User)
-                                               .ConfigureAwait(false);
-
-        await _importer.Import(user.Id)
-                       .ConfigureAwait(false);
     }
 
     /// <summary>

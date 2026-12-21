@@ -46,6 +46,28 @@ public class DpsReportsMetaImporter : LocatedServiceBase
     #region Methods
 
     /// <summary>
+    /// Creates the report of an upload
+    /// </summary>
+    /// <param name="userId">User ID</param>
+    /// <param name="upload">Upload</param>
+    /// <returns>Report</returns>
+    public static DpsReportEntity CreateReport(long userId, DPSReportUploadObject upload)
+    {
+        return new DpsReportEntity
+               {
+                   UserId = userId,
+                   Id = upload.Id,
+                   PermaLink = upload.Permalink,
+                   UploadTime = DateTimeOffset.FromUnixTimeSeconds(upload.UploadTime ?? 0).ToLocalTime().DateTime,
+                   EncounterTime = DateTimeOffset.FromUnixTimeSeconds(upload.EncounterTime ?? 0).ToLocalTime().DateTime,
+                   BossId = upload.Encounter?.BossId ?? 0,
+                   IsSuccess = upload.Encounter?.Success == true,
+                   Mode = GetMode(upload.Encounter),
+                   State = DpsReportProcessingState.Pending
+               };
+    }
+
+    /// <summary>
     /// Imports the meta data for the given user ID
     /// </summary>
     /// <param name="userId">User ID</param>
@@ -122,22 +144,7 @@ public class DpsReportsMetaImporter : LocatedServiceBase
 
                     foreach (var upload in uploads.Uploads)
                     {
-                        reports.Add(new DpsReportEntity
-                                    {
-                                        UserId = userId,
-                                        Id = upload.Id,
-                                        PermaLink = upload.Permalink,
-                                        UploadTime = DateTimeOffset.FromUnixTimeSeconds(upload.UploadTime ?? 0).ToLocalTime().DateTime,
-                                        EncounterTime = DateTimeOffset.FromUnixTimeSeconds(upload.EncounterTime ?? 0).ToLocalTime().DateTime,
-                                        BossId = upload.Encounter?.BossId ?? 0,
-                                        IsSuccess = upload.Encounter?.Success == true,
-                                        Mode = upload.Encounter?.IsLegendaryCm == true
-                                                   ? DpsReportMode.LegendaryChallengeMode
-                                                   : upload.Encounter?.IsCm == true
-                                                       ? DpsReportMode.ChallengeMode
-                                                       : DpsReportMode.Normal,
-                                        State = DpsReportProcessingState.Pending
-                                    });
+                        reports.Add(CreateReport(userId, upload));
                     }
                 }
                 while (uploads?.Uploads?.Length > 0);
@@ -154,6 +161,23 @@ public class DpsReportsMetaImporter : LocatedServiceBase
                                   configuration => configuration.LastImport = reports.Select(report => report.UploadTime).OrderByDescending(date => date).First());
             }
         }
+    }
+
+    /// <summary>
+    /// Gets the mode of an encounter
+    /// </summary>
+    /// <param name="encounter">Encounter</param>
+    /// <returns>Mode</returns>
+    private static DpsReportMode GetMode(DPSReportUploadEncounterObject encounter)
+    {
+        if (encounter?.IsLegendaryCm == true)
+        {
+            return DpsReportMode.LegendaryChallengeMode;
+        }
+
+        return encounter?.IsCm == true
+                   ? DpsReportMode.ChallengeMode
+                   : DpsReportMode.Normal;
     }
 
     #endregion // Methods
