@@ -1,7 +1,6 @@
 {
   "design": {
     "maximumMethodLines": 150,
-    "maximumTestMethodLines": 150,
-    "maximumMethodComplexity": 42
+    "maximumTestMethodLines": 150
   }
 }

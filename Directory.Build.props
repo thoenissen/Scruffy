@@ -10,7 +10,6 @@
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
   </PropertyGroup>
   <ItemGroup>
-    <!-- The complexity limit is temporary: it is lowered step by step to the default of 15 (#80) -->
     <AdditionalFiles Include="$(MSBuildThisFileDirectory)reihitsu.json" Visible="false" />
   </ItemGroup>
 </Project>
