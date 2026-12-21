@@ -108,101 +108,19 @@ public class CalendarScheduleService : LocatedServiceBase
                     case CalendarAppointmentScheduleType.WeekDayOfMonth:
                         {
                             var additionalData = JsonConvert.DeserializeObject<WeekDayOfMonthData>(schedule.AdditionalData);
+                            var startDate = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1);
 
-                            var currentDate = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1);
-                            var endDate = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1).AddMonths(4);
-
-                            bool CheckOptions(DateTime timeStamp)
+                            foreach (var timeStamp in WeekDayOfMonthSchedule.GetTimeStamps(additionalData, startDate, schedule.AppointmentTime))
                             {
-                                var isValid = true;
-
-                                switch (additionalData.Options)
-                                {
-                                    case WeekDayOfMonthSpecialOptions.EvenMonth:
-                                        {
-                                            isValid = timeStamp.Month % 2 == 0;
-                                        }
-                                        break;
-
-                                    case WeekDayOfMonthSpecialOptions.UnevenMonth:
-                                        {
-                                            isValid = timeStamp.Month % 2 == 1;
-                                        }
-                                        break;
-
-                                    case WeekDayOfMonthSpecialOptions.MonthSelection:
-                                        {
-                                            isValid = additionalData.OptionsData != null && JsonConvert.DeserializeObject<List<int>>(additionalData.OptionsData)?.Contains(timeStamp.Month) == true;
-                                        }
-                                        break;
-                                }
-
-                                return isValid;
-                            }
-
-                            var difference = additionalData.DayOfWeek - currentDate.DayOfWeek;
-
-                            currentDate = difference < 0
-                                              ? currentDate.AddDays(difference + 7)
-                                              : currentDate.AddDays(difference);
-
-                            if (additionalData.OccurenceCount == 0)
-                            {
-                                while (currentDate < endDate)
-                                {
-                                    var appointmentTimeStamp = currentDate.Add(schedule.AppointmentTime);
-
-                                    if (CheckOptions(appointmentTimeStamp))
-                                    {
-                                        dbFactory.GetRepository<CalendarAppointmentRepository>()
-                                                 .AddOrRefresh(obj => obj.TimeStamp == appointmentTimeStamp
-                                                                      && obj.CalendarAppointmentScheduleId == schedule.Id,
-                                                               obj =>
-                                                               {
-                                                                   obj.TimeStamp = appointmentTimeStamp;
-                                                                   obj.CalendarAppointmentTemplateId = schedule.CalendarAppointmentTemplateId;
-                                                                   obj.CalendarAppointmentScheduleId = schedule.Id;
-                                                               });
-                                    }
-
-                                    currentDate = currentDate.AddDays(7);
-                                }
-                            }
-                            else
-                            {
-                                while (currentDate < endDate)
-                                {
-                                    var appointmentTimeStamp = currentDate.AddDays(7 * (additionalData.OccurenceCount - 1));
-
-                                    if (appointmentTimeStamp.Month == currentDate.Month)
-                                    {
-                                        currentDate = appointmentTimeStamp;
-
-                                        appointmentTimeStamp = appointmentTimeStamp.Add(schedule.AppointmentTime);
-
-                                        if (CheckOptions(appointmentTimeStamp))
-                                        {
-                                            dbFactory.GetRepository<CalendarAppointmentRepository>()
-                                                     .AddOrRefresh(obj => obj.TimeStamp == appointmentTimeStamp
-                                                                          && obj.CalendarAppointmentScheduleId == schedule.Id,
-                                                                   obj =>
-                                                                   {
-                                                                       obj.TimeStamp = appointmentTimeStamp;
-                                                                       obj.CalendarAppointmentTemplateId = schedule.CalendarAppointmentTemplateId;
-                                                                       obj.CalendarAppointmentScheduleId = schedule.Id;
-                                                                   });
-                                        }
-                                    }
-
-                                    var nextDate = currentDate;
-
-                                    while (nextDate.Month == currentDate.Month)
-                                    {
-                                        nextDate = nextDate.AddDays(7);
-                                    }
-
-                                    currentDate = nextDate;
-                                }
+                                dbFactory.GetRepository<CalendarAppointmentRepository>()
+                                         .AddOrRefresh(obj => obj.TimeStamp == timeStamp
+                                                              && obj.CalendarAppointmentScheduleId == schedule.Id,
+                                                       obj =>
+                                                       {
+                                                           obj.TimeStamp = timeStamp;
+                                                           obj.CalendarAppointmentTemplateId = schedule.CalendarAppointmentTemplateId;
+                                                           obj.CalendarAppointmentScheduleId = schedule.Id;
+                                                       });
                             }
                         }
                         break;
