@@ -21,6 +21,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "04_Misc", "04_Misc", "{8BFF
 		.github\workflows\build.yml = .github\workflows\build.yml
 		Directory.Build.props = Directory.Build.props
 		Debug.ruleset = Debug.ruleset
+		AGENTS.md = AGENTS.md
+		README.md = README.md
 		.github\workflows\docker-publish.yml = .github\workflows\docker-publish.yml
 		Release.ruleset = Release.ruleset
 	EndProjectSection
@@ -42,6 +44,12 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "06_Http", "06_Http", "{02EA
 	ProjectSection(SolutionItems) = preProject
 		GetItem.http = GetItem.http
 	EndProjectSection
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Scruffy.Data.Test", "tests\Scruffy.Data.Test\Scruffy.Data.Test.csproj", "{38A958BA-21A8-4BE4-938A-9296E47B5AAB}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Scruffy.Services.Test", "tests\Scruffy.Services.Test\Scruffy.Services.Test.csproj", "{275E30EC-B44F-4B3A-90E0-A1A22E2C0986}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Scruffy.WebApp.Test", "tests\Scruffy.WebApp.Test\Scruffy.WebApp.Test.csproj", "{5913F1E5-77AF-4BA7-ADE5-E94D24942704}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -73,6 +81,18 @@ Global
 		{E69004DB-D06D-41B3-959D-DBB454BE60A9}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{E69004DB-D06D-41B3-959D-DBB454BE60A9}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{E69004DB-D06D-41B3-959D-DBB454BE60A9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{38A958BA-21A8-4BE4-938A-9296E47B5AAB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{38A958BA-21A8-4BE4-938A-9296E47B5AAB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{38A958BA-21A8-4BE4-938A-9296E47B5AAB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{38A958BA-21A8-4BE4-938A-9296E47B5AAB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{275E30EC-B44F-4B3A-90E0-A1A22E2C0986}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{275E30EC-B44F-4B3A-90E0-A1A22E2C0986}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{275E30EC-B44F-4B3A-90E0-A1A22E2C0986}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{275E30EC-B44F-4B3A-90E0-A1A22E2C0986}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5913F1E5-77AF-4BA7-ADE5-E94D24942704}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5913F1E5-77AF-4BA7-ADE5-E94D24942704}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5913F1E5-77AF-4BA7-ADE5-E94D24942704}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5913F1E5-77AF-4BA7-ADE5-E94D24942704}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -84,6 +104,9 @@ Global
 		{6CF70C6D-BBD6-4781-87B6-4793A78C6990} = {CAABFF59-13F9-4D7F-9C19-E0DCD7AA97D7}
 		{4D69B0A9-6300-4E4D-9FE5-EDAB430C97AB} = {6CF14D6E-04D8-4E78-A84A-697AF9E286B1}
 		{E69004DB-D06D-41B3-959D-DBB454BE60A9} = {0A4BE441-DD39-4293-9FF8-B5C8E5E3BFA0}
+		{38A958BA-21A8-4BE4-938A-9296E47B5AAB} = {6CF14D6E-04D8-4E78-A84A-697AF9E286B1}
+		{275E30EC-B44F-4B3A-90E0-A1A22E2C0986} = {6CF14D6E-04D8-4E78-A84A-697AF9E286B1}
+		{5913F1E5-77AF-4BA7-ADE5-E94D24942704} = {6CF14D6E-04D8-4E78-A84A-697AF9E286B1}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {ADE571FA-90CA-4B6B-8634-0AE4F774B904}

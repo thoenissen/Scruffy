@@ -1,0 +1,57 @@
+name: "Maintenance"
+description: "Refactoring, dependencies, tests, tooling, or documentation"
+labels: ["type: maintenance"]
+
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Area"
+      options:
+        - "Discord bot"
+        - "WebApp"
+        - "Data / database"
+        - "Build / CI"
+        - "Other"
+    validations:
+      required: true
+
+  - type: textarea
+    id: current
+    attributes:
+      label: "Current state"
+      description: "What is the situation today, and why is it a problem?"
+    validations:
+      required: true
+
+  - type: textarea
+    id: desired
+    attributes:
+      label: "Desired state"
+      description: "What should it look like afterwards?"
+    validations:
+      required: true
+
+  - type: textarea
+    id: done
+    attributes:
+      label: "Done when"
+      description: "When is this finished? A short list of points that can be checked."
+    validations:
+      required: true
+
+  - type: dropdown
+    id: behavior_change
+    attributes:
+      label: "May visible behavior change?"
+      options:
+        - "No"
+        - "Yes, as described above"
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: "Additional context"
+      description: "Links, screenshots, affected classes, or ideas for a solution."
