@@ -108,6 +108,27 @@ public sealed partial class TodaysLogsOverviewPage : IAsyncDisposable
     #region Methods
 
     /// <summary>
+    /// Deserializes a page of uploads
+    /// </summary>
+    /// <param name="content">JSON content</param>
+    /// <returns>Page of uploads</returns>
+    private static DPSReportGetUploadsObject DeserializeUploads(string content)
+    {
+        return JsonConvert.DeserializeObject<DPSReportGetUploadsObject>(content,
+                                                                        new JsonSerializerSettings
+                                                                        {
+                                                                            Error = (_, errorArgs) =>
+                                                                                    {
+                                                                                        // Sometimes 'foundUploads' is a bool and the deserialization to int? fails
+                                                                                        if (errorArgs.ErrorContext.Path == "foundUploads")
+                                                                                        {
+                                                                                            errorArgs.ErrorContext.Handled = true;
+                                                                                        }
+                                                                                    }
+                                                                        });
+    }
+
+    /// <summary>
     /// Loads the reports for today from dps.report
     /// </summary>
     /// <param name="token">Token</param>
@@ -135,76 +156,7 @@ public sealed partial class TodaysLogsOverviewPage : IAsyncDisposable
                     _reports = [];
                     _logsDate = null;
 
-                    var page = 1;
-                    DPSReportGetUploadsObject uploads = null;
-
-                    do
-                    {
-                        var response = await HttpClient.GetAsync($"https://dps.report/getUploads?userToken={dpsReportToken}&page={page++}", token)
-                                                       .ConfigureAwait(false);
-
-                        if (response.IsSuccessStatusCode == false)
-                        {
-                            continue;
-                        }
-
-                        var content = await response.Content
-                                                    .ReadAsStringAsync(token)
-                                                    .ConfigureAwait(false);
-
-                        uploads = JsonConvert.DeserializeObject<DPSReportGetUploadsObject>(content,
-                                                                                           new JsonSerializerSettings
-                                                                                           {
-                                                                                               Error = (_, errorArgs) =>
-                                                                                                       {
-                                                                                                           // Sometimes 'foundUploads' is a bool and the deserialization to int? fails
-                                                                                                           if (errorArgs.ErrorContext.Path == "foundUploads")
-                                                                                                           {
-                                                                                                               errorArgs.ErrorContext.Handled = true;
-                                                                                                           }
-                                                                                                       }
-                                                                                           });
-
-                        if ((uploads?.Uploads?.Length > 0) == false)
-                        {
-                            continue;
-                        }
-
-                        foreach (var upload in uploads.Uploads)
-                        {
-                            var uploadTime = DateTimeOffset.FromUnixTimeSeconds(upload.UploadTime ?? 0);
-
-                            if (_logsDate == null)
-                            {
-                                _logsDate = uploadTime.Date;
-                            }
-                            else if (uploadTime < _logsDate)
-                            {
-                                uploads = null;
-
-                                break;
-                            }
-
-                            var report = new DpsReport
-                                         {
-                                             MetaData = new MetaData
-                                                        {
-                                                            Id = upload.Id,
-                                                            IsSuccess = upload.Encounter?.Success == true,
-                                                            PermaLink = upload.Permalink,
-                                                            EncounterTime = DateTimeOffset.FromUnixTimeSeconds(upload.EncounterTime ?? 0).ToLocalTime(),
-                                                            Boss = upload.Encounter?.BossName ?? LocalizationGroup.GetText("Loading", "Loading..."),
-                                                            Duration = TimeSpan.FromSeconds(upload.Encounter?.Duration ?? 0)
-                                                        },
-                                             IsLoadingAdditionalData = true
-                                         };
-
-                            GetAdditionalDataAsync(report).Forget();
-
-                            _reports.Add(report);
-                        }
-                    }
-                    while (uploads?.Uploads?.Length > 0);
+                    await LoadUploads(dpsReportToken, token).ConfigureAwait(false);
                 }
             }
         }
@@ -219,6 +171,84 @@ public sealed partial class TodaysLogsOverviewPage : IAsyncDisposable
         _isPageLoading = false;
 
         await InvokeAsync(StateHasChanged).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Loads all uploads of the most recent day page by page and adds them to the reports
+    /// </summary>
+    /// <param name="dpsReportToken">dps.report user token</param>
+    /// <param name="token">Token</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task LoadUploads(string dpsReportToken, CancellationToken token)
+    {
+        var page = 1;
+        DPSReportGetUploadsObject uploads = null;
+
+        do
+        {
+            var response = await HttpClient.GetAsync($"https://dps.report/getUploads?userToken={dpsReportToken}&page={page++}", token)
+                                           .ConfigureAwait(false);
+
+            if (response.IsSuccessStatusCode == false)
+            {
+                continue;
+            }
+
+            var content = await response.Content
+                                        .ReadAsStringAsync(token)
+                                        .ConfigureAwait(false);
+
+            uploads = DeserializeUploads(content);
+
+            if (uploads?.Uploads?.Length > 0
+                && AddReports(uploads.Uploads) == false)
+            {
+                uploads = null;
+            }
+        }
+        while (uploads?.Uploads?.Length > 0);
+    }
+
+    /// <summary>
+    /// Adds the uploads of the most recent day to the reports and starts loading their additional data
+    /// </summary>
+    /// <param name="uploads">Uploads, starting with the most recent one</param>
+    /// <returns><c>false</c> if an upload of an earlier day was reached</returns>
+    private bool AddReports(DPSReportUploadObject[] uploads)
+    {
+        foreach (var upload in uploads)
+        {
+            var uploadTime = DateTimeOffset.FromUnixTimeSeconds(upload.UploadTime ?? 0);
+
+            if (_logsDate == null)
+            {
+                _logsDate = uploadTime.Date;
+            }
+            else if (uploadTime < _logsDate)
+            {
+                return false;
+            }
+
+            var report = new DpsReport
+                         {
+                             MetaData = new MetaData
+                                        {
+                                            Id = upload.Id,
+                                            IsSuccess = upload.Encounter?.Success == true,
+                                            PermaLink = upload.Permalink,
+                                            EncounterTime = DateTimeOffset.FromUnixTimeSeconds(upload.EncounterTime ?? 0).ToLocalTime(),
+                                            Boss = upload.Encounter?.BossName ?? LocalizationGroup.GetText("Loading", "Loading..."),
+                                            Duration = TimeSpan.FromSeconds(upload.Encounter?.Duration ?? 0)
+                                        },
+                             IsLoadingAdditionalData = true
+                         };
+
+            GetAdditionalDataAsync(report).Forget();
+
+            _reports.Add(report);
+        }
+
+        return true;
     }
 
     /// <summary>
