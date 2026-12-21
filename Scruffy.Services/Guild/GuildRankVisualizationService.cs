@@ -10,6 +10,8 @@ using Scruffy.Data.Entity.Repositories.Discord;
 using Scruffy.Data.Entity.Repositories.Guild;
 using Scruffy.Data.Entity.Repositories.GuildWars2.Account;
 using Scruffy.Data.Entity.Repositories.GuildWars2.Guild;
+using Scruffy.Data.Entity.Tables.GuildWars2.Account;
+using Scruffy.Data.Entity.Tables.GuildWars2.Guild;
 using Scruffy.Data.Enumerations.Guild;
 using Scruffy.Data.Extensions;
 using Scruffy.Data.Json.QuickChart;
@@ -149,43 +151,12 @@ public class GuildRankVisualizationService : LocatedServiceBase
         var limit = DateTime.Today.AddDays(-63);
         var today = DateTime.Today;
 
-        var guildMemberSubQuery = _dbFactory.GetRepository<GuildWarsGuildHistoricMemberRepository>()
-                                            .GetQuery()
-                                            .Select(obj => obj);
-
-        var guildMemberQuery = _dbFactory.GetRepository<GuildWarsGuildHistoricMemberRepository>()
-                                         .GetQuery()
-                                         .Where(obj => guildMemberSubQuery.Any(obj2 => obj2.GuildId == obj.GuildId
-                                                                                       && obj2.Date > obj.Date) == false);
+        var guildMemberQuery = GetLatestGuildMembers();
         var accountsQuery = _dbFactory.GetRepository<GuildWarsAccountRepository>()
                                       .GetQuery()
                                       .Select(obj => obj);
 
-        var userConfiguration = _dbFactory.GetRepository<GuildUserConfigurationRepository>()
-                                          .GetQuery()
-                                          .Select(obj => obj);
-
-        var userPoints = _dbFactory.GetRepository<GuildRankCurrentPointsRepository>()
-                                   .GetQuery()
-                                   .Where(obj => obj.Date >= limit
-                                                 && obj.Date < today
-                                                 && obj.Guild.DiscordServerId == context.Guild.Id
-                                                 && obj.UserId == user.Id
-                                                 && accountsQuery.Any(obj2 => obj2.UserId == obj.UserId
-                                                                              && guildMemberQuery.Any(obj3 => obj3.Name == obj2.Name
-                                                                                                              && obj3.GuildId == obj.GuildId))
-                                                 && userConfiguration.Any(obj2 => obj2.UserId == obj.UserId
-                                                                                  && obj2.GuildId == obj.GuildId
-                                                                                  && obj2.IsInactive) == false)
-                                   .GroupBy(obj => obj.Type)
-                                   .Select(obj => new GuildRankUserPointsData
-                                                  {
-                                                      Type = obj.Key,
-                                                      Points = obj.Sum(obj2 => obj2.Points)
-                                                  })
-                                   .Where(obj => obj.Points != 0)
-                                   .OrderByDescending(obj => obj.Points)
-                                   .ToList();
+        var userPoints = GetUserPoints(context.Guild.Id, user.Id, limit, today, accountsQuery, guildMemberQuery);
 
         if (userPoints.Count > 0)
         {
@@ -336,65 +307,13 @@ public class GuildRankVisualizationService : LocatedServiceBase
         var limit = DateTime.Today.AddDays(-63);
         var today = DateTime.Today;
 
-        var guildMemberSubQuery = _dbFactory.GetRepository<GuildWarsGuildHistoricMemberRepository>()
-                                            .GetQuery()
-                                            .Select(obj => obj);
-
-        var guildMemberQuery = _dbFactory.GetRepository<GuildWarsGuildHistoricMemberRepository>()
-                                         .GetQuery()
-                                         .Where(obj => guildMemberSubQuery.Any(obj2 => obj2.GuildId == obj.GuildId
-                                                                                       && obj2.Date > obj.Date) == false);
+        var guildMemberQuery = GetLatestGuildMembers();
         var accountsQuery = _dbFactory.GetRepository<GuildWarsAccountRepository>()
                                       .GetQuery()
                                       .Select(obj => obj);
 
-        var userConfiguration = _dbFactory.GetRepository<GuildUserConfigurationRepository>()
-                                          .GetQuery()
-                                          .Select(obj => obj);
-
-        var userPoints = _dbFactory.GetRepository<GuildRankCurrentPointsRepository>()
-                                   .GetQuery()
-                                   .Where(obj => obj.Date >= limit
-                                                 && obj.Date < today
-                                                 && obj.Guild.DiscordServerId == context.Guild.Id
-                                                 && obj.UserId == user.Id
-                                                 && accountsQuery.Any(obj2 => obj2.UserId == obj.UserId
-                                                                              && guildMemberQuery.Any(obj3 => obj3.Name == obj2.Name
-                                                                                                              && obj3.GuildId == obj.GuildId))
-                                                 && userConfiguration.Any(obj2 => obj2.UserId == obj.UserId
-                                                                                  && obj2.GuildId == obj.GuildId
-                                                                                  && obj2.IsInactive) == false)
-                                   .GroupBy(obj => obj.Type)
-                                   .Select(obj => new GuildRankUserPointsData
-                                                  {
-                                                      Type = obj.Key,
-                                                      Points = obj.Sum(obj2 => obj2.Points)
-                                                  })
-                                   .Where(obj => obj.Points != 0)
-                                   .OrderByDescending(obj => obj.Points)
-                                   .ToList();
-
-        var compareUserPoints = _dbFactory.GetRepository<GuildRankCurrentPointsRepository>()
-                                          .GetQuery()
-                                          .Where(obj => obj.Date >= limit
-                                                        && obj.Date < today
-                                                        && obj.Guild.DiscordServerId == context.Guild.Id
-                                                        && obj.UserId == compareUser.Id
-                                                        && accountsQuery.Any(obj2 => obj2.UserId == obj.UserId
-                                                                                     && guildMemberQuery.Any(obj3 => obj3.Name == obj2.Name
-                                                                                                                     && obj3.GuildId == obj.GuildId))
-                                                        && userConfiguration.Any(obj2 => obj2.UserId == obj.UserId
-                                                                                         && obj2.GuildId == obj.GuildId
-                                                                                         && obj2.IsInactive) == false)
-                                          .GroupBy(obj => obj.Type)
-                                          .Select(obj => new GuildRankUserPointsData
-                                                         {
-                                                             Type = obj.Key,
-                                                             Points = obj.Sum(obj2 => obj2.Points)
-                                                         })
-                                          .Where(obj => obj.Points != 0)
-                                          .OrderByDescending(obj => obj.Points)
-                                          .ToList();
+        var userPoints = GetUserPoints(context.Guild.Id, user.Id, limit, today, accountsQuery, guildMemberQuery);
+        var compareUserPoints = GetUserPoints(context.Guild.Id, compareUser.Id, limit, today, accountsQuery, guildMemberQuery);
 
         if (userPoints.Count > 0
             && compareUserPoints.Count > 0)
@@ -1029,6 +948,66 @@ public class GuildRankVisualizationService : LocatedServiceBase
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Get the guild members of the latest available date of each guild
+    /// </summary>
+    /// <returns>Guild members query</returns>
+    private IQueryable<GuildWarsGuildHistoricMemberEntity> GetLatestGuildMembers()
+    {
+        var guildMemberSubQuery = _dbFactory.GetRepository<GuildWarsGuildHistoricMemberRepository>()
+                                            .GetQuery()
+                                            .Select(obj => obj);
+
+        return _dbFactory.GetRepository<GuildWarsGuildHistoricMemberRepository>()
+                         .GetQuery()
+                         .Where(obj => guildMemberSubQuery.Any(obj2 => obj2.GuildId == obj.GuildId
+                                                                       && obj2.Date > obj.Date) == false);
+    }
+
+    /// <summary>
+    /// Get the points per type of a user
+    /// </summary>
+    /// <param name="discordServerId">Id of the Discord server</param>
+    /// <param name="userId">Id of the user</param>
+    /// <param name="limit">First day</param>
+    /// <param name="today">Current date</param>
+    /// <param name="accountsQuery">Accounts</param>
+    /// <param name="guildMemberQuery">Guild members</param>
+    /// <returns>Points per type</returns>
+    private List<GuildRankUserPointsData> GetUserPoints(ulong discordServerId,
+                                                        long userId,
+                                                        DateTime limit,
+                                                        DateTime today,
+                                                        IQueryable<GuildWarsAccountEntity> accountsQuery,
+                                                        IQueryable<GuildWarsGuildHistoricMemberEntity> guildMemberQuery)
+    {
+        var userConfiguration = _dbFactory.GetRepository<GuildUserConfigurationRepository>()
+                                          .GetQuery()
+                                          .Select(obj => obj);
+
+        return _dbFactory.GetRepository<GuildRankCurrentPointsRepository>()
+                         .GetQuery()
+                         .Where(obj => obj.Date >= limit
+                                       && obj.Date < today
+                                       && obj.Guild.DiscordServerId == discordServerId
+                                       && obj.UserId == userId
+                                       && accountsQuery.Any(obj2 => obj2.UserId == obj.UserId
+                                                                    && guildMemberQuery.Any(obj3 => obj3.Name == obj2.Name
+                                                                                                    && obj3.GuildId == obj.GuildId))
+                                       && userConfiguration.Any(obj2 => obj2.UserId == obj.UserId
+                                                                        && obj2.GuildId == obj.GuildId
+                                                                        && obj2.IsInactive) == false)
+                         .GroupBy(obj => obj.Type)
+                         .Select(obj => new GuildRankUserPointsData
+                                        {
+                                            Type = obj.Key,
+                                            Points = obj.Sum(obj2 => obj2.Points)
+                                        })
+                         .Where(obj => obj.Points != 0)
+                         .OrderByDescending(obj => obj.Points)
+                         .ToList();
     }
 
     #endregion // Private methods

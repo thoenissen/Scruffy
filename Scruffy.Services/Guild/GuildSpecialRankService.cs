@@ -106,79 +106,13 @@ public class GuildSpecialRankService : LocatedServiceBase
                         }
                     }
 
-                    var chartConfiguration = new ChartConfigurationData
-                                             {
-                                                 Type = "bar",
-                                                 Data = new Data.Json.QuickChart.Data
-                                                        {
-                                                            DataSets = [
-                                                                           new DataSet<double>
-                                                                           {
-                                                                               BackgroundColor = configuration.Users
-                                                                                                              .Select(obj => "#316ed5")
-                                                                                                              .ToList(),
-                                                                               BorderColor = "#274d85",
-                                                                               Data = configuration.Users
-                                                                                                   .OrderByDescending(obj => obj.Points)
-                                                                                                   .ThenBy(obj => obj.UserId)
-                                                                                                   .Select(obj => obj.Points)
-                                                                                                   .ToList()
-                                                                           }
-                                                                       ],
-                                                            Labels = users
-                                                        },
-                                                 Options = new OptionsCollection
-                                                           {
-                                                               Annotation = new AnnotationsCollection
-                                                                            {
-                                                                                Annotations = [
-                                                                                                  new Annotation
-                                                                                                  {
-                                                                                                      BorderColor = "#f45b5b",
-                                                                                                      BorderWidth = 2,
-                                                                                                      Mode = "horizontal",
-                                                                                                      ScaleID = "y-axis-0",
-                                                                                                      Type = "line",
-                                                                                                      Value = configuration.RemoveThreshold
-                                                                                                  },
-                                                                                                  new Annotation
-                                                                                                  {
-                                                                                                      BorderColor = "#90ee7e",
-                                                                                                      BorderWidth = 2,
-                                                                                                      Mode = "horizontal",
-                                                                                                      ScaleID = "y-axis-0",
-                                                                                                      Type = "line",
-                                                                                                      Value = configuration.GrantThreshold
-                                                                                                  }
-                                                                                              ]
-                                                                            },
-                                                               Scales = new ScalesCollection
-                                                                        {
-                                                                            XAxes = [
-                                                                                        new XAxis
-                                                                                        {
-                                                                                            Ticks = new AxisTicks
-                                                                                                    {
-                                                                                                        FontColor = "#b3b3b3"
-                                                                                                    }
-                                                                                        }
-                                                                                    ],
-                                                                            YAxes = [
-                                                                                        new YAxis
-                                                                                        {
-                                                                                            Ticks = new AxisTicks
-                                                                                                    {
-                                                                                                        FontColor = "#b3b3b3"
-                                                                                                    }
-                                                                                        }
-                                                                                    ]
-                                                                        },
-                                                               Plugins = new PluginsCollection
-                                                                         {
-                                                                             Legend = false
-                                                                         }
-                                                           }
-                                             };
+                    var points = configuration.Users
+                                              .OrderByDescending(obj => obj.Points)
+                                              .ThenBy(obj => obj.UserId)
+                                              .Select(obj => obj.Points)
+                                              .ToList();
+
+                    var chartConfiguration = BuildChartConfiguration(users, points, configuration.GrantThreshold, configuration.RemoveThreshold);
 
                     var chartStream = await _quickChartConnector.GetChartAsStream(new ChartData
                                                                                   {
@@ -213,6 +147,86 @@ public class GuildSpecialRankService : LocatedServiceBase
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Build the chart of the points per user
+    /// </summary>
+    /// <param name="labels">User labels</param>
+    /// <param name="points">Points per user</param>
+    /// <param name="grantThreshold">Threshold to grant the role</param>
+    /// <param name="removeThreshold">Threshold to remove the role</param>
+    /// <returns>Chart configuration</returns>
+    private static ChartConfigurationData BuildChartConfiguration(List<string> labels, List<double> points, double grantThreshold, double removeThreshold)
+    {
+        return new ChartConfigurationData
+               {
+                   Type = "bar",
+                   Data = new Data.Json.QuickChart.Data
+                          {
+                              DataSets = [
+                                             new DataSet<double>
+                                             {
+                                                 BackgroundColor = points.Select(obj => "#316ed5")
+                                                                         .ToList(),
+                                                 BorderColor = "#274d85",
+                                                 Data = points
+                                             }
+                                         ],
+                              Labels = labels
+                          },
+                   Options = new OptionsCollection
+                             {
+                                 Annotation = new AnnotationsCollection
+                                              {
+                                                  Annotations = [
+                                                                    new Annotation
+                                                                    {
+                                                                        BorderColor = "#f45b5b",
+                                                                        BorderWidth = 2,
+                                                                        Mode = "horizontal",
+                                                                        ScaleID = "y-axis-0",
+                                                                        Type = "line",
+                                                                        Value = removeThreshold
+                                                                    },
+                                                                    new Annotation
+                                                                    {
+                                                                        BorderColor = "#90ee7e",
+                                                                        BorderWidth = 2,
+                                                                        Mode = "horizontal",
+                                                                        ScaleID = "y-axis-0",
+                                                                        Type = "line",
+                                                                        Value = grantThreshold
+                                                                    }
+                                                                ]
+                                              },
+                                 Scales = new ScalesCollection
+                                          {
+                                              XAxes = [
+                                                          new XAxis
+                                                          {
+                                                              Ticks = new AxisTicks
+                                                                      {
+                                                                          FontColor = "#b3b3b3"
+                                                                      }
+                                                          }
+                                                      ],
+                                              YAxes = [
+                                                          new YAxis
+                                                          {
+                                                              Ticks = new AxisTicks
+                                                                      {
+                                                                          FontColor = "#b3b3b3"
+                                                                      }
+                                                          }
+                                                      ]
+                                          },
+                                 Plugins = new PluginsCollection
+                                           {
+                                               Legend = false
+                                           }
+                             }
+               };
     }
 
     #endregion // Methods

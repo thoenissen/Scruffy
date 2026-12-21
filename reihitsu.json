@@ -1,0 +1,6 @@
+{
+  "design": {
+    "maximumMethodLines": 150,
+    "maximumTestMethodLines": 150
+  }
+}
