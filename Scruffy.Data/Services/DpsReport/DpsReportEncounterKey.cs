@@ -37,7 +37,25 @@ public class DpsReportEncounterKey : IEquatable<DpsReportEncounterKey>
     /// <returns>Key</returns>
     public static DpsReportEncounterKey FromBossId(long bossId)
     {
-        return (SpeciesIDs.TargetID)bossId switch
+        var targetId = (SpeciesIDs.TargetID)bossId;
+
+        return GetFractalKey(targetId)
+                   ?? GetStrikeKey(targetId)
+                   ?? GetTrainingAreaKey(targetId)
+                   ?? GetHeartOfThornsRaidKey(targetId)
+                   ?? GetPathOfFireRaidKey(targetId)
+                   ?? GetLaterRaidKey(targetId)
+                   ?? new DpsReportEncounterKey();
+    }
+
+    /// <summary>
+    /// Creation of the key of a fractal encounter
+    /// </summary>
+    /// <param name="targetId">Target ID</param>
+    /// <returns>Key or <see langword="null"/> if the target is unknown</returns>
+    private static DpsReportEncounterKey GetFractalKey(SpeciesIDs.TargetID targetId)
+    {
+        return targetId switch
                {
                    // Fractals - Nightmare
                    SpeciesIDs.TargetID.MAMA => new DpsReportEncounterKey
@@ -134,7 +152,19 @@ public class DpsReportEncounterKey : IEquatable<DpsReportEncounterKey>
                                                                 SubGroup = DpsReportSubGroup.SolitaryThrone,
                                                                 Encounter = DpsReportEncounterTarget.EternalTyrant
                                                             },
+                   _ => null
+               };
+    }
 
+    /// <summary>
+    /// Creation of the key of a strike mission
+    /// </summary>
+    /// <param name="targetId">Target ID</param>
+    /// <returns>Key or <see langword="null"/> if the target is unknown</returns>
+    private static DpsReportEncounterKey GetStrikeKey(SpeciesIDs.TargetID targetId)
+    {
+        return targetId switch
+               {
                    // IBS Strikes
                    SpeciesIDs.TargetID.IcebroodConstruct
                    or SpeciesIDs.TargetID.IcebroodConstructFraenir => new DpsReportEncounterKey
@@ -212,7 +242,19 @@ public class DpsReportEncounterKey : IEquatable<DpsReportEncounterKey>
                                                     Group = DpsReportGroup.SecretsOfTheObscure,
                                                     Encounter = DpsReportEncounterTarget.Cerus
                                                 },
+                   _ => null
+               };
+    }
 
+    /// <summary>
+    /// Creation of the key of a training area golem
+    /// </summary>
+    /// <param name="targetId">Target ID</param>
+    /// <returns>Key or <see langword="null"/> if the target is unknown</returns>
+    private static DpsReportEncounterKey GetTrainingAreaKey(SpeciesIDs.TargetID targetId)
+    {
+        return targetId switch
+               {
                    // Training Area
                    SpeciesIDs.TargetID.MassiveGolem10M
                    or SpeciesIDs.TargetID.MassiveGolem4M
@@ -228,7 +270,19 @@ public class DpsReportEncounterKey : IEquatable<DpsReportEncounterKey>
                                                             Group = DpsReportGroup.TrainingArea,
                                                             Encounter = DpsReportEncounterTarget.TrainingsGolem
                                                         },
+                   _ => null
+               };
+    }
 
+    /// <summary>
+    /// Creation of the key of a Heart of Thorns raid encounter
+    /// </summary>
+    /// <param name="targetId">Target ID</param>
+    /// <returns>Key or <see langword="null"/> if the target is unknown</returns>
+    private static DpsReportEncounterKey GetHeartOfThornsRaidKey(SpeciesIDs.TargetID targetId)
+    {
+        return targetId switch
+               {
                    // Wing 1 - Spirit Vale
                    SpeciesIDs.TargetID.ValeGuardian => new DpsReportEncounterKey
                                                        {
@@ -322,7 +376,19 @@ public class DpsReportEncounterKey : IEquatable<DpsReportEncounterKey>
                                                      SubGroup = DpsReportSubGroup.BastionOfThePenitent,
                                                      Encounter = DpsReportEncounterTarget.Deimos
                                                  },
+                   _ => null
+               };
+    }
 
+    /// <summary>
+    /// Creation of the key of a Path of Fire raid encounter
+    /// </summary>
+    /// <param name="targetId">Target ID</param>
+    /// <returns>Key or <see langword="null"/> if the target is unknown</returns>
+    private static DpsReportEncounterKey GetPathOfFireRaidKey(SpeciesIDs.TargetID targetId)
+    {
+        return targetId switch
+               {
                    // Wing 5 - Hall of Chains
                    SpeciesIDs.TargetID.SoullessHorror => new DpsReportEncounterKey
                                                          {
@@ -409,7 +475,19 @@ public class DpsReportEncounterKey : IEquatable<DpsReportEncounterKey>
                                                                SubGroup = DpsReportSubGroup.TheKeyOfAhdashim,
                                                                Encounter = DpsReportEncounterTarget.QadimThePeerless
                                                            },
+                   _ => null
+               };
+    }
 
+    /// <summary>
+    /// Creation of the key of a raid encounter released after Path of Fire
+    /// </summary>
+    /// <param name="targetId">Target ID</param>
+    /// <returns>Key or <see langword="null"/> if the target is unknown</returns>
+    private static DpsReportEncounterKey GetLaterRaidKey(SpeciesIDs.TargetID targetId)
+    {
+        return targetId switch
+               {
                    // Wing 8 - Mount Balrior
                    SpeciesIDs.TargetID.Decima => new DpsReportEncounterKey
                                                  {
@@ -436,7 +514,7 @@ public class DpsReportEncounterKey : IEquatable<DpsReportEncounterKey>
                                                                    SubGroup = DpsReportSubGroup.GuardiansGlade,
                                                                    Encounter = DpsReportEncounterTarget.Kela
                                                                },
-                   _ => new DpsReportEncounterKey()
+                   _ => null
                };
     }
 

@@ -24,6 +24,10 @@ public class DpsReportEncounterKeyTests
     [DataRow(17021, DpsReportGroup.Fractals, DpsReportSubGroup.Nightmare, DpsReportEncounterTarget.MAMA)]
     [DataRow(15438, DpsReportGroup.HeartsOfThorns, DpsReportSubGroup.SpiritVale, DpsReportEncounterTarget.ValeGuardian)]
     [DataRow(19450, DpsReportGroup.PathOfFire, DpsReportSubGroup.HallOfChains, DpsReportEncounterTarget.Dhuum)]
+    [DataRow(22154, DpsReportGroup.IcebroodSaga, DpsReportSubGroup.NotDefined, DpsReportEncounterTarget.IcebroodConstruct)]
+    [DataRow(16202, DpsReportGroup.TrainingArea, DpsReportSubGroup.NotDefined, DpsReportEncounterTarget.TrainingsGolem)]
+    [DataRow(26725, DpsReportGroup.JanthirWilds, DpsReportSubGroup.MountBalrior, DpsReportEncounterTarget.Greer)]
+    [DataRow(27124, DpsReportGroup.VisionsOfEternity, DpsReportSubGroup.GuardiansGlade, DpsReportEncounterTarget.Kela)]
     public void FromBossIdMapsKnownBosses(long bossId, DpsReportGroup group, DpsReportSubGroup subGroup, DpsReportEncounterTarget encounter)
     {
         var key = DpsReportEncounterKey.FromBossId(bossId);
@@ -31,6 +35,19 @@ public class DpsReportEncounterKeyTests
         Assert.AreEqual(group, key.Group);
         Assert.AreEqual(subGroup, key.SubGroup);
         Assert.AreEqual(encounter, key.Encounter);
+    }
+
+    /// <summary>
+    /// Unknown boss IDs are mapped to the unknown encounter
+    /// </summary>
+    [TestMethod]
+    public void FromBossIdMapsUnknownBossToUnknownEncounter()
+    {
+        var key = DpsReportEncounterKey.FromBossId(-1);
+
+        Assert.AreEqual(DpsReportGroup.Unknown, key.Group);
+        Assert.AreEqual(DpsReportSubGroup.NotDefined, key.SubGroup);
+        Assert.AreEqual(DpsReportEncounterTarget.Unknown, key.Encounter);
     }
 
     /// <summary>
