@@ -64,48 +64,7 @@ public class Program
 
         if (ConfigurationService.IsMaintenanceMode == false)
         {
-            var openTelemetryEndpoint = ConfigurationService.GetEntry("SCRUFFY_OPENTELEMETRY_ENDPOINT");
-            var openTelemetryInstance = ConfigurationService.GetEntry("SCRUFFY_OPENTELEMETRY_INSTANCE");
-
-            if (string.IsNullOrWhiteSpace(openTelemetryEndpoint) == false
-                && string.IsNullOrWhiteSpace(openTelemetryInstance) == false)
-            {
-                var resourceBuilder = ResourceBuilder.CreateDefault()
-                                                     .AddService("Scruffy.WebApp", "Scruffy", Assembly.GetExecutingAssembly().GetName().Version!.ToString(), false, openTelemetryInstance);
-
-                builder.Services.AddOpenTelemetry()
-                                .WithTracing(tracerProviderBuilder =>
-                                             {
-                                                 tracerProviderBuilder.SetResourceBuilder(resourceBuilder)
-                                                                      .AddAspNetCoreInstrumentation()
-                                                                      .AddHttpClientInstrumentation()
-                                                                      .AddOtlpExporter(otlpOptions =>
-                                                                                       {
-                                                                                           otlpOptions.Endpoint = new Uri(openTelemetryEndpoint);
-                                                                                           otlpOptions.Protocol = OtlpExportProtocol.Grpc;
-                                                                                       });
-                                             })
-                                .WithMetrics(meterProviderBuilder =>
-                                             {
-                                                 meterProviderBuilder.SetResourceBuilder(resourceBuilder)
-                                                                     .AddAspNetCoreInstrumentation()
-                                                                     .AddHttpClientInstrumentation()
-                                                                     .AddOtlpExporter(otlpOptions =>
-                                                                                      {
-                                                                                          otlpOptions.Endpoint = new Uri(openTelemetryEndpoint);
-                                                                                          otlpOptions.Protocol = OtlpExportProtocol.Grpc;
-                                                                                      });
-                                             })
-                                .WithLogging(loggingProviderBuilder =>
-                                             {
-                                                 loggingProviderBuilder.SetResourceBuilder(resourceBuilder)
-                                                                       .AddOtlpExporter(otlpOptions =>
-                                                                                        {
-                                                                                            otlpOptions.Endpoint = new Uri(openTelemetryEndpoint);
-                                                                                            otlpOptions.Protocol = OtlpExportProtocol.Grpc;
-                                                                                        });
-                                             });
-            }
+            ConfigureOpenTelemetry(builder);
 
             builder.Services.AddMinio(options =>
                                       {
@@ -181,6 +140,84 @@ public class Program
             }
         }
 
+        ConfigureAuthentication(builder);
+
+        builder.Services.AddDbContext<ScruffyDbContext>();
+        builder.Services.AddQuickGridEntityFrameworkAdapter();
+        builder.Services.AddDatabaseDeveloperPageExceptionFilter();
+        builder.Services.AddIdentityCore<UserEntity>()
+                        .AddRoles<RoleEntity>()
+                        .AddEntityFrameworkStores<ScruffyDbContext>()
+                        .AddSignInManager()
+                        .AddDefaultTokenProviders();
+
+        var app = builder.Build();
+
+        await locationService.Initialize(app.Services)
+                             .ConfigureAwait(false);
+
+        ConfigureRequestPipeline(app);
+
+        await app.RunAsync()
+                 .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Configure the telemetry if an endpoint is configured
+    /// </summary>
+    /// <param name="builder">Application builder</param>
+    private static void ConfigureOpenTelemetry(WebApplicationBuilder builder)
+    {
+        var openTelemetryEndpoint = ConfigurationService.GetEntry("SCRUFFY_OPENTELEMETRY_ENDPOINT");
+        var openTelemetryInstance = ConfigurationService.GetEntry("SCRUFFY_OPENTELEMETRY_INSTANCE");
+
+        if (string.IsNullOrWhiteSpace(openTelemetryEndpoint) == false
+            && string.IsNullOrWhiteSpace(openTelemetryInstance) == false)
+        {
+            var resourceBuilder = ResourceBuilder.CreateDefault()
+                                                 .AddService("Scruffy.WebApp", "Scruffy", Assembly.GetExecutingAssembly().GetName().Version!.ToString(), false, openTelemetryInstance);
+
+            builder.Services.AddOpenTelemetry()
+                            .WithTracing(tracerProviderBuilder =>
+                                         {
+                                             tracerProviderBuilder.SetResourceBuilder(resourceBuilder)
+                                                                  .AddAspNetCoreInstrumentation()
+                                                                  .AddHttpClientInstrumentation()
+                                                                  .AddOtlpExporter(otlpOptions =>
+                                                                                   {
+                                                                                       otlpOptions.Endpoint = new Uri(openTelemetryEndpoint);
+                                                                                       otlpOptions.Protocol = OtlpExportProtocol.Grpc;
+                                                                                   });
+                                         })
+                            .WithMetrics(meterProviderBuilder =>
+                                         {
+                                             meterProviderBuilder.SetResourceBuilder(resourceBuilder)
+                                                                 .AddAspNetCoreInstrumentation()
+                                                                 .AddHttpClientInstrumentation()
+                                                                 .AddOtlpExporter(otlpOptions =>
+                                                                                  {
+                                                                                      otlpOptions.Endpoint = new Uri(openTelemetryEndpoint);
+                                                                                      otlpOptions.Protocol = OtlpExportProtocol.Grpc;
+                                                                                  });
+                                         })
+                            .WithLogging(loggingProviderBuilder =>
+                                         {
+                                             loggingProviderBuilder.SetResourceBuilder(resourceBuilder)
+                                                                   .AddOtlpExporter(otlpOptions =>
+                                                                                    {
+                                                                                        otlpOptions.Endpoint = new Uri(openTelemetryEndpoint);
+                                                                                        otlpOptions.Protocol = OtlpExportProtocol.Grpc;
+                                                                                    });
+                                         });
+        }
+    }
+
+    /// <summary>
+    /// Configure the authentication
+    /// </summary>
+    /// <param name="builder">Application builder</param>
+    private static void ConfigureAuthentication(WebApplicationBuilder builder)
+    {
         builder.Services.AddAuthentication(options =>
                                            {
                                                options.DefaultScheme = IdentityConstants.ApplicationScheme;
@@ -206,20 +243,14 @@ public class Program
                                                                          };
                                     })
                         .AddIdentityCookies();
-        builder.Services.AddDbContext<ScruffyDbContext>();
-        builder.Services.AddQuickGridEntityFrameworkAdapter();
-        builder.Services.AddDatabaseDeveloperPageExceptionFilter();
-        builder.Services.AddIdentityCore<UserEntity>()
-                        .AddRoles<RoleEntity>()
-                        .AddEntityFrameworkStores<ScruffyDbContext>()
-                        .AddSignInManager()
-                        .AddDefaultTokenProviders();
+    }
 
-        var app = builder.Build();
-
-        await locationService.Initialize(app.Services)
-                             .ConfigureAwait(false);
-
+    /// <summary>
+    /// Configure the middleware and the endpoints
+    /// </summary>
+    /// <param name="app">Application</param>
+    private static void ConfigureRequestPipeline(WebApplication app)
+    {
         if (ConfigurationService.IsMaintenanceMode)
         {
             var forwardedHeadersOptions = new ForwardedHeadersOptions
@@ -257,8 +288,6 @@ public class Program
         app.MapRazorComponents<App>()
            .AddInteractiveServerRenderMode();
         app.MapAdditionalIdentityEndpoints();
-        await app.RunAsync()
-                 .ConfigureAwait(false);
     }
 
     #endregion // Methods
