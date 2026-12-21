@@ -24,6 +24,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "04_Misc", "04_Misc", "{8BFF
 		AGENTS.md = AGENTS.md
 		README.md = README.md
 		.github\workflows\docker-publish.yml = .github\workflows\docker-publish.yml
+		reihitsu.json = reihitsu.json
 		Release.ruleset = Release.ruleset
 	EndProjectSection
 EndProject
