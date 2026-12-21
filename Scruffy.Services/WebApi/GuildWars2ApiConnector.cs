@@ -815,6 +815,30 @@ public sealed class GuildWars2ApiConnector : IAsyncDisposable,
     }
 
     /// <summary>
+    /// Checks the content of an unsuccessful response
+    /// </summary>
+    /// <param name="content">Content</param>
+    /// <param name="permissions">Required permissions</param>
+    /// <returns>Is the error a timeout, so that the request can be repeated?</returns>
+    /// <exception cref="MissingGuildWars2ApiPermissionException">Thrown when the API key was rejected</exception>
+    private static bool IsTimeOutError(string content, GuildWars2ApiPermission permissions)
+    {
+        var document = JsonDocument.Parse(content);
+
+        if (document.RootElement.TryGetProperty("text", out var textProperty) == false)
+        {
+            return false;
+        }
+
+        return textProperty.GetString() switch
+               {
+                   "ErrTimeout" => true,
+                   "invalid key" or "Invalid access token" or "account does not have game access" => throw new MissingGuildWars2ApiPermissionException(permissions),
+                   _ => false
+               };
+    }
+
+    /// <summary>
     /// Create a new request
     /// </summary>
     /// <param name="uri">Uri</param>
@@ -877,26 +901,7 @@ public sealed class GuildWars2ApiConnector : IAsyncDisposable,
                                         .ReadAsStringAsync()
                                         .ConfigureAwait(false);
 
-                var document = JsonDocument.Parse(content);
-
-                if (document.RootElement.TryGetProperty("text", out var textProperty))
-                {
-                    switch (textProperty.GetString())
-                    {
-                        case "ErrTimeout":
-                            {
-                                isTimeOut = true;
-                            }
-                            break;
-
-                        case "invalid key":
-                        case "Invalid access token":
-                        case "account does not have game access":
-                            {
-                                throw new MissingGuildWars2ApiPermissionException(permissions);
-                            }
-                    }
-                }
+                isTimeOut = IsTimeOutError(content, permissions);
             }
             catch (MissingGuildWars2ApiPermissionException)
             {
