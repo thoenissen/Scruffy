@@ -113,84 +113,24 @@ public class DpsReportConnector
     {
         var firstPage = await GetUploads(token, 1, startTime, endTime).ConfigureAwait(false);
 
-        if (firstPage != null)
+        if (firstPage == null)
         {
-            var uploadTasks = new List<Task<Upload>>();
+            yield break;
+        }
 
-            if (shouldAbort == null)
+        var uploadTasks = shouldAbort == null
+                              ? await CheckAllPages(firstPage, pageNumber => GetUploads(token, pageNumber, startTime, endTime), filter, skipEnhancement).ConfigureAwait(false)
+                              : await CheckPagesUntilAbort(firstPage, pageNumber => GetUploads(token, pageNumber, startTime, endTime), filter, shouldAbort, skipEnhancement).ConfigureAwait(false);
+
+        while (uploadTasks.Count != 0)
+        {
+            var finishedTask = await Task.WhenAny(uploadTasks).ConfigureAwait(false);
+
+            uploadTasks.Remove(finishedTask);
+
+            if (finishedTask.Result != null)
             {
-                var pageTasks = new List<Task<Page>>
-                                {
-                                    Task.FromResult(firstPage)
-                                };
-
-                for (var pageNumber = 2; pageNumber <= firstPage.Pages; pageNumber++)
-                {
-                    pageTasks.Add(GetUploads(token, pageNumber, startTime, endTime));
-                }
-
-                while (pageTasks.Count != 0)
-                {
-                    var finishedTask = await Task.WhenAny(pageTasks).ConfigureAwait(false);
-
-                    pageTasks.Remove(finishedTask);
-
-                    var page = finishedTask.Result;
-
-                    if (page.Uploads != null)
-                    {
-                        uploadTasks.AddRange(page.Uploads.Where(upload => CouldBeValidUpload(filter, upload)).Select(upload => CheckUpload(upload, skipEnhancement)));
-                    }
-                }
-            }
-            else
-            {
-                var currentPage = 2;
-                var pageCount = firstPage.Pages;
-
-                Page page;
-                var nextPage = Task.FromResult(firstPage);
-
-                do
-                {
-                    await nextPage.ConfigureAwait(false);
-
-                    page = nextPage.Result;
-
-                    nextPage = GetUploads(token, currentPage, startTime, endTime);
-                    ++currentPage;
-
-                    if (page?.Uploads != null)
-                    {
-                        foreach (var upload in page.Uploads)
-                        {
-                            if (shouldAbort(upload))
-                            {
-                                currentPage = pageCount;
-
-                                break;
-                            }
-
-                            if (CouldBeValidUpload(filter, upload))
-                            {
-                                uploadTasks.Add(CheckUpload(upload, skipEnhancement));
-                            }
-                        }
-                    }
-                }
-                while (page?.Uploads != null && currentPage <= pageCount);
-            }
-
-            while (uploadTasks.Count != 0)
-            {
-                var finishedTask = await Task.WhenAny(uploadTasks).ConfigureAwait(false);
-
-                uploadTasks.Remove(finishedTask);
-
-                if (finishedTask.Result != null)
-                {
-                    yield return finishedTask.Result;
-                }
+                yield return finishedTask.Result;
             }
         }
     }
@@ -267,6 +207,108 @@ public class DpsReportConnector
 
             return parsedPage;
         }
+    }
+
+    /// <summary>
+    /// Load all pages at once and start to check their uploads
+    /// </summary>
+    /// <param name="firstPage">First page</param>
+    /// <param name="getPage">Function to load a page</param>
+    /// <param name="filter">Function to filter reports</param>
+    /// <param name="skipEnhancement">Whether to skip certain enhancements on the upload</param>
+    /// <returns>Started checks</returns>
+    private async Task<List<Task<Upload>>> CheckAllPages(Page firstPage, Func<int, Task<Page>> getPage, Func<Upload, bool> filter, bool skipEnhancement)
+    {
+        var uploadTasks = new List<Task<Upload>>();
+        var pageTasks = new List<Task<Page>>
+                        {
+                            Task.FromResult(firstPage)
+                        };
+
+        for (var pageNumber = 2; pageNumber <= firstPage.Pages; pageNumber++)
+        {
+            pageTasks.Add(getPage(pageNumber));
+        }
+
+        while (pageTasks.Count != 0)
+        {
+            var finishedTask = await Task.WhenAny(pageTasks).ConfigureAwait(false);
+
+            pageTasks.Remove(finishedTask);
+
+            var page = finishedTask.Result;
+
+            if (page.Uploads != null)
+            {
+                uploadTasks.AddRange(page.Uploads.Where(upload => CouldBeValidUpload(filter, upload)).Select(upload => CheckUpload(upload, skipEnhancement)));
+            }
+        }
+
+        return uploadTasks;
+    }
+
+    /// <summary>
+    /// Load the pages one after the other and start to check their uploads, until the search is aborted
+    /// </summary>
+    /// <param name="firstPage">First page</param>
+    /// <param name="getPage">Function to load a page</param>
+    /// <param name="filter">Function to filter reports</param>
+    /// <param name="shouldAbort">Function to abort searching further</param>
+    /// <param name="skipEnhancement">Whether to skip certain enhancements on the upload</param>
+    /// <returns>Started checks</returns>
+    private async Task<List<Task<Upload>>> CheckPagesUntilAbort(Page firstPage, Func<int, Task<Page>> getPage, Func<Upload, bool> filter, Func<Upload, bool> shouldAbort, bool skipEnhancement)
+    {
+        var uploadTasks = new List<Task<Upload>>();
+        var currentPage = 2;
+        var pageCount = firstPage.Pages;
+
+        Page page;
+        var nextPage = Task.FromResult(firstPage);
+
+        do
+        {
+            page = await nextPage.ConfigureAwait(false);
+
+            // The next page is already requested while the current one is processed
+            nextPage = getPage(currentPage);
+            ++currentPage;
+
+            if (page?.Uploads != null
+                && AddUploadChecks(uploadTasks, page.Uploads, filter, shouldAbort, skipEnhancement) == false)
+            {
+                currentPage = pageCount;
+            }
+        }
+        while (page?.Uploads != null && currentPage <= pageCount);
+
+        return uploadTasks;
+    }
+
+    /// <summary>
+    /// Start to check uploads until the search is aborted
+    /// </summary>
+    /// <param name="uploadTasks">Started checks</param>
+    /// <param name="uploads">Uploads</param>
+    /// <param name="filter">Function to filter reports</param>
+    /// <param name="shouldAbort">Function to abort searching further</param>
+    /// <param name="skipEnhancement">Whether to skip certain enhancements on the upload</param>
+    /// <returns><see langword="false"/> if the search is aborted</returns>
+    private bool AddUploadChecks(List<Task<Upload>> uploadTasks, List<Upload> uploads, Func<Upload, bool> filter, Func<Upload, bool> shouldAbort, bool skipEnhancement)
+    {
+        foreach (var upload in uploads)
+        {
+            if (shouldAbort(upload))
+            {
+                return false;
+            }
+
+            if (CouldBeValidUpload(filter, upload))
+            {
+                uploadTasks.Add(CheckUpload(upload, skipEnhancement));
+            }
+        }
+
+        return true;
     }
 
     /// <summary>
