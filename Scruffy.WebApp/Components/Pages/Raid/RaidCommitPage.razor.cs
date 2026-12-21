@@ -499,11 +499,11 @@ public partial class RaidCommitPage
                                                                            .Select(obj2 => obj2.Id)
                                                                            .FirstOrDefault(),
                                                      Name = obj.User.DiscordAccounts
-                                                               .Select(account => account.Members
-                                                                                         .Where(member => member.ServerId == WebAppConfiguration.DiscordServerId)
-                                                                                         .Select(member => member.Name)
-                                                                                         .FirstOrDefault())
-                                                               .FirstOrDefault()
+                                                                    .Select(account => account.Members
+                                                                                              .Where(member => member.ServerId == WebAppConfiguration.DiscordServerId)
+                                                                                              .Select(member => member.Name)
+                                                                                              .FirstOrDefault())
+                                                                    .FirstOrDefault()
                                                                 ?? obj.User.UserName,
                                                      obj.User.RaidExperienceLevelId,
                                                      obj.State,
@@ -556,11 +556,11 @@ public partial class RaidCommitPage
                                                                            .Select(obj2 => obj2.Id)
                                                                            .FirstOrDefault(),
                                                      Name = obj.User.DiscordAccounts
-                                                               .Select(account => account.Members
-                                                                                         .Where(member => member.ServerId == WebAppConfiguration.DiscordServerId)
-                                                                                         .Select(member => member.Name)
-                                                                                         .FirstOrDefault())
-                                                               .FirstOrDefault()
+                                                                    .Select(account => account.Members
+                                                                                              .Where(member => member.ServerId == WebAppConfiguration.DiscordServerId)
+                                                                                              .Select(member => member.Name)
+                                                                                              .FirstOrDefault())
+                                                                    .FirstOrDefault()
                                                                 ?? obj.User.UserName,
                                                      obj.User.RaidExperienceLevelId,
                                                      obj.LineupExperienceLevelId,

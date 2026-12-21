@@ -9,8 +9,6 @@ public partial class Update68 : Migration
 {
     #region Migration
 
-    #region Methods
-
     /// <inheritdoc/>
     protected override void Up(MigrationBuilder migrationBuilder)
     {
@@ -22,8 +20,6 @@ public partial class Update68 : Migration
     {
         migrationBuilder.DropColumn("MemberDiscordRoleId", "Guilds");
     }
-
-    #endregion // Methods
 
     #endregion // Migration
 }

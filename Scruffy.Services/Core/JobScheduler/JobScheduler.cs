@@ -224,11 +224,7 @@ public sealed class JobScheduler : SingletonLocatedServiceBase,
 
     #region IJobFactory
 
-    /// <summary>
-    /// Instantiate a job of the given type
-    /// </summary>
-    /// <typeparam name="T">Type of the job to instantiate</typeparam>
-    /// <returns>The instantiated job</returns>
+    /// <inheritdoc/>
     public IJob GetJobInstance<T>()
         where T : IJob
     {
