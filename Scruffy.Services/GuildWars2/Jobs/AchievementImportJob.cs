@@ -50,11 +50,11 @@ public class AchievementImportJob : LocatedAsyncJob
                     }
                     catch (MissingGuildWars2ApiPermissionException ex)
                     {
-                        LoggingService.AddJobLogEntry(LogEntryLevel.Error, nameof(AchievementImportJob), $"Missing permissions {account}", null, ex);
+                        LoggingService.AddJobLogEntry(LogEntryLevel.Error, nameof(AchievementImportJob), $"Missing permissions {account.Name}", null, ex);
                     }
                     catch (Exception ex)
                     {
-                        LoggingService.AddJobLogEntry(LogEntryLevel.Error, nameof(AchievementImportJob), $"Unknown error with account {account}", null, ex);
+                        LoggingService.AddJobLogEntry(LogEntryLevel.Error, nameof(AchievementImportJob), $"Unknown error with account {account.Name}", null, ex);
                     }
                 }
 

@@ -211,7 +211,7 @@ public sealed class MessageCollectorService : SingletonLocatedServiceBase, IDisp
                            .BulkInsert(_importData)
                            .ConfigureAwait(false) == false)
         {
-            LoggingService.AddJobLogEntry(LogEntryLevel.Error, nameof(MessageCollectorService), "BulkInsert", dbFactory.LastError?.Message, dbFactory.LastError?.ToString());
+            LoggingService.AddJobLogEntry(LogEntryLevel.Error, nameof(MessageCollectorService), "BulkInsert", dbFactory.LastError?.Message, null, dbFactory.LastError);
         }
     }
 

@@ -286,18 +286,18 @@ public sealed class DiscordBot : IAsyncDisposable
         }
         else
         {
-            long? logEntryId;
+            int errorCode;
 
             if (((IInteractionContext)context).Interaction?.Data is IComponentInteractionData interactionData)
             {
-                logEntryId = LoggingService.AddInteractionLogEntry(LogEntryLevel.CriticalError, interactionData.CustomId, "Unhandled execution error", context.User.ToString(), ex);
+                errorCode = LoggingService.AddInteractionErrorLogEntry(interactionData.CustomId, "Unhandled execution error", context.User.ToString(), ex);
             }
             else
             {
-                logEntryId = LoggingService.AddInteractionLogEntry(LogEntryLevel.CriticalError, "unknown", "Unhandled execution error", context.User.ToString(), ex);
+                errorCode = LoggingService.AddInteractionErrorLogEntry("unknown", "Unhandled execution error", context.User.ToString(), ex);
             }
 
-            await context.SendMessageAsync(_localizationGroup.GetFormattedText("CommandFailedMessage", "The command could not be executed. (Error code 0x{0:X}).", logEntryId ?? -1),
+            await context.SendMessageAsync(_localizationGroup.GetFormattedText("CommandFailedMessage", "The command could not be executed. (Error code 0x{0:X}).", errorCode),
                                            ephemeral: true)
                          .ConfigureAwait(false);
         }

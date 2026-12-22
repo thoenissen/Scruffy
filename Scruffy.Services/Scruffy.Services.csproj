@@ -21,6 +21,10 @@
     <PackageReference Include="Microsoft.Extensions.Http" Version="11.0.1" />
     <PackageReference Include="Minio" Version="7.0.0" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <PackageReference Include="OpenTelemetry" Version="1.22.0" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.22.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.22.0" />
     <PackageReference Include="Reihitsu.Analyzer" Version="1.7.0">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -36,12 +40,6 @@
   <ItemGroup>
     <Reference Include="GW2EIEvtcParser">
       <HintPath>..\libs\GW2EIEvtcParser.dll</HintPath>
-    </Reference>
-    <Reference Include="OpenSearch.Net">
-      <HintPath>..\libs\OpenSearch.Net.dll</HintPath>
-    </Reference>
-    <Reference Include="Osc">
-      <HintPath>..\libs\Osc.dll</HintPath>
     </Reference>
       <Reference Include="GW2EIDPSReport">
           <HintPath>..\libs\GW2EIDPSReport.dll</HintPath>

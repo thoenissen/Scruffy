@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Reflection;
 using System.Threading.Tasks;
 
 using Discord;
@@ -19,17 +18,12 @@ using Microsoft.Extensions.Hosting;
 using Minio;
 using Minio.AspNetCore;
 
-using OpenTelemetry.Exporter;
-using OpenTelemetry.Logs;
-using OpenTelemetry.Metrics;
-using OpenTelemetry.Resources;
-using OpenTelemetry.Trace;
-
 using Scruffy.Data.Entity;
 using Scruffy.Data.Entity.Tables.CoreData;
 using Scruffy.Data.Entity.Tables.Web;
 using Scruffy.Services.Core;
 using Scruffy.Services.Core.Localization;
+using Scruffy.Services.Core.Telemetry;
 using Scruffy.Services.GuildWars2.DpsReports;
 using Scruffy.Services.Raid;
 using Scruffy.Services.WebApi;
@@ -53,7 +47,22 @@ public class Program
     /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
     public static async Task Main()
     {
+        using (var telemetry = TelemetryService.Start("Scruffy.WebApp"))
+        {
+            await RunAsync(telemetry).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Runs the web application until it is shut down
+    /// </summary>
+    /// <param name="telemetry">Telemetry</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private static async Task RunAsync(TelemetryService telemetry)
+    {
         var builder = WebApplication.CreateBuilder();
+
+        telemetry.AddTo(builder.Logging);
 
         builder.Services.AddHttpClient();
         builder.Services.AddRazorComponents()
@@ -64,8 +73,6 @@ public class Program
 
         if (ConfigurationService.IsMaintenanceMode == false)
         {
-            ConfigureOpenTelemetry(builder);
-
             builder.Services.AddMinio(options =>
                                       {
                                           options.Endpoint = ConfigurationService.GetEntry("SCRUFFY_MINIO_ENDPOINT")!;
@@ -160,56 +167,6 @@ public class Program
 
         await app.RunAsync()
                  .ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Configure the telemetry if an endpoint is configured
-    /// </summary>
-    /// <param name="builder">Application builder</param>
-    private static void ConfigureOpenTelemetry(WebApplicationBuilder builder)
-    {
-        var openTelemetryEndpoint = ConfigurationService.GetEntry("SCRUFFY_OPENTELEMETRY_ENDPOINT");
-        var openTelemetryInstance = ConfigurationService.GetEntry("SCRUFFY_OPENTELEMETRY_INSTANCE");
-
-        if (string.IsNullOrWhiteSpace(openTelemetryEndpoint) == false
-            && string.IsNullOrWhiteSpace(openTelemetryInstance) == false)
-        {
-            var resourceBuilder = ResourceBuilder.CreateDefault()
-                                                 .AddService("Scruffy.WebApp", "Scruffy", Assembly.GetExecutingAssembly().GetName().Version!.ToString(), false, openTelemetryInstance);
-
-            builder.Services.AddOpenTelemetry()
-                            .WithTracing(tracerProviderBuilder =>
-                                         {
-                                             tracerProviderBuilder.SetResourceBuilder(resourceBuilder)
-                                                                  .AddAspNetCoreInstrumentation()
-                                                                  .AddHttpClientInstrumentation()
-                                                                  .AddOtlpExporter(otlpOptions =>
-                                                                                   {
-                                                                                       otlpOptions.Endpoint = new Uri(openTelemetryEndpoint);
-                                                                                       otlpOptions.Protocol = OtlpExportProtocol.Grpc;
-                                                                                   });
-                                         })
-                            .WithMetrics(meterProviderBuilder =>
-                                         {
-                                             meterProviderBuilder.SetResourceBuilder(resourceBuilder)
-                                                                 .AddAspNetCoreInstrumentation()
-                                                                 .AddHttpClientInstrumentation()
-                                                                 .AddOtlpExporter(otlpOptions =>
-                                                                                  {
-                                                                                      otlpOptions.Endpoint = new Uri(openTelemetryEndpoint);
-                                                                                      otlpOptions.Protocol = OtlpExportProtocol.Grpc;
-                                                                                  });
-                                         })
-                            .WithLogging(loggingProviderBuilder =>
-                                         {
-                                             loggingProviderBuilder.SetResourceBuilder(resourceBuilder)
-                                                                   .AddOtlpExporter(otlpOptions =>
-                                                                                    {
-                                                                                        otlpOptions.Endpoint = new Uri(openTelemetryEndpoint);
-                                                                                        otlpOptions.Protocol = OtlpExportProtocol.Grpc;
-                                                                                    });
-                                         });
-        }
     }
 
     /// <summary>

@@ -37,9 +37,7 @@ public class LogOverviewJob : LocatedAsyncJob
                 if (await discordClient.GetChannelAsync(Convert.ToUInt64(debugChannel))
                                        .ConfigureAwait(false) is IMessageChannel messageChannel)
                 {
-                    await debugService.PostLogOverview(messageChannel,
-                                                       DateTime.Today.AddDays(-1),
-                                                       true)
+                    await debugService.PostLogOverview(messageChannel)
                                       .ConfigureAwait(false);
                 }
             }

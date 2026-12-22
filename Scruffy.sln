@@ -32,13 +32,6 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Scruffy.Services", "Scruffy
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Scruffy.ManualTesting", "Scruffy.ManualTesting\Scruffy.ManualTesting.csproj", "{4D69B0A9-6300-4E4D-9FE5-EDAB430C97AB}"
 EndProject
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "05_Libraries", "05_Libraries", "{1C9F1BFF-9118-4778-AEE0-E86413937617}"
-	ProjectSection(SolutionItems) = preProject
-		libs\OpenSearch.Net.dll = libs\OpenSearch.Net.dll
-		libs\OpenSearch_License.txt = libs\OpenSearch_License.txt
-		libs\Osc.dll = libs\Osc.dll
-	EndProjectSection
-EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Scruffy.WebApp", "Scruffy.WebApp\Scruffy.WebApp.csproj", "{E69004DB-D06D-41B3-959D-DBB454BE60A9}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "06_Http", "06_Http", "{02EA681E-C7D8-13C7-8484-4AC65E1B71E8}"

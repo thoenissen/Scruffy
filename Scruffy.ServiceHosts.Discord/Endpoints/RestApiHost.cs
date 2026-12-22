@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Scruffy.Data.Enumerations.General;
 using Scruffy.Services.Core;
 using Scruffy.Services.Core.JobScheduler;
+using Scruffy.Services.Core.Telemetry;
 using Scruffy.Services.Raid.Jobs;
 
 namespace Scruffy.ServiceHosts.Discord.Endpoints;
@@ -19,10 +20,14 @@ internal static class RestApiHost
     /// <summary>
     /// Creates and configures the web application for the REST API
     /// </summary>
+    /// <param name="telemetry">Telemetry, which also exports the log entries of the host</param>
     /// <returns>The configured web application</returns>
-    public static WebApplication Create()
+    public static WebApplication Create(TelemetryService telemetry)
     {
         var builder = WebApplication.CreateSlimBuilder();
+
+        telemetry.AddTo(builder.Logging);
+
         var app = builder.Build();
 
         app.MapPost("/api/raid/refresh", OnRefreshRaid);
