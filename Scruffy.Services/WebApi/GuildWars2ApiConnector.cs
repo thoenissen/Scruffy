@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Threading;
 
@@ -856,7 +857,7 @@ public sealed class GuildWars2ApiConnector : IAsyncDisposable,
 
             if (_apiKey != null)
             {
-                message.Headers.Add("Authorization", $"Bearer {_apiKey}");
+                message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
             }
 
             response = await HttpClient.SendAsync(message)
@@ -921,7 +922,6 @@ public sealed class GuildWars2ApiConnector : IAsyncDisposable,
                                                   new
                                                   {
                                                       Url = uri,
-                                                      ApiKey = _apiKey,
                                                       response.StatusCode,
                                                       response.ReasonPhrase,
                                                       Content = content
