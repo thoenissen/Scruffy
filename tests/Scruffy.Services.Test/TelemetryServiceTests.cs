@@ -47,6 +47,7 @@ public class TelemetryServiceTests
     [DataRow("http://localhost:4317", "")]
     [DataRow("", "Instance")]
     [DataRow("no endpoint", "Instance")]
+    [DataRow("localhost:4317", "Instance")]
     public void NothingIsExportedWithoutConfiguration(string endpoint, string instance)
     {
         using (var telemetry = CreateTelemetry(endpoint, instance))

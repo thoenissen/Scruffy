@@ -40,9 +40,10 @@ public sealed class TelemetryService : IDisposable
             return;
         }
 
-        if (Uri.TryCreate(settings.Endpoint, UriKind.Absolute, out var endpoint) == false)
+        if (Uri.TryCreate(settings.Endpoint, UriKind.Absolute, out var endpoint) == false
+            || (endpoint.Scheme != Uri.UriSchemeHttp && endpoint.Scheme != Uri.UriSchemeHttps))
         {
-            LoggingService.AddServiceLogEntry(LogEntryLevel.Error, nameof(TelemetryService), "The OpenTelemetry endpoint is invalid. Nothing is exported.", null);
+            LoggingService.AddServiceLogEntry(LogEntryLevel.Error, nameof(TelemetryService), "The OpenTelemetry endpoint is no valid http or https address. Nothing is exported.", null);
 
             return;
         }

@@ -65,7 +65,7 @@ public class Program
                 await discordBot.StartAsync()
                                 .ConfigureAwait(false);
 
-                var webApp = RestApiHost.Create();
+                var webApp = RestApiHost.Create(_telemetry);
 
                 await using (webApp.ConfigureAwait(false))
                 {
