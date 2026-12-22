@@ -1,0 +1,1381 @@
+{
+  "title": "Scruffy",
+  "uid": "scruffy",
+  "description": "Logs, traces, and metrics of the Scruffy bot and web application",
+  "tags": [
+    "scruffy"
+  ],
+  "editable": true,
+  "graphTooltip": 1,
+  "schemaVersion": 39,
+  "version": 1,
+  "id": null,
+  "refresh": "1m",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "links": [],
+  "annotations": {
+    "list": []
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "ds_loki",
+        "label": "Loki",
+        "type": "datasource",
+        "query": "loki",
+        "refresh": 1,
+        "hide": 0,
+        "multi": false,
+        "includeAll": false,
+        "regex": "",
+        "options": [],
+        "current": {}
+      },
+      {
+        "name": "ds_tempo",
+        "label": "Tempo",
+        "type": "datasource",
+        "query": "tempo",
+        "refresh": 1,
+        "hide": 0,
+        "multi": false,
+        "includeAll": false,
+        "regex": "",
+        "options": [],
+        "current": {}
+      },
+      {
+        "name": "ds_metrics",
+        "label": "Prometheus",
+        "type": "datasource",
+        "query": "prometheus",
+        "refresh": 1,
+        "hide": 0,
+        "multi": false,
+        "includeAll": false,
+        "regex": "",
+        "options": [],
+        "current": {}
+      },
+      {
+        "name": "service",
+        "label": "Service",
+        "type": "custom",
+        "query": "Scruffy.WebApp,Scruffy.ServiceHosts.Discord",
+        "multi": true,
+        "includeAll": true,
+        "allValue": "Scruffy[.].+",
+        "hide": 0,
+        "skipUrlSync": false,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "All",
+            "value": "$__all"
+          },
+          {
+            "selected": false,
+            "text": "Scruffy.WebApp",
+            "value": "Scruffy.WebApp"
+          },
+          {
+            "selected": false,
+            "text": "Scruffy.ServiceHosts.Discord",
+            "value": "Scruffy.ServiceHosts.Discord"
+          }
+        ]
+      },
+      {
+        "name": "environment",
+        "label": "Environment",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds_metrics}"
+        },
+        "definition": "label_values(target_info{job=~\"Scruffy/.+\"}, deployment_environment_name)",
+        "query": {
+          "qryType": 1,
+          "query": "label_values(target_info{job=~\"Scruffy/.+\"}, deployment_environment_name)",
+          "refId": "A"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "hide": 0,
+        "regex": "",
+        "options": [],
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "level",
+        "label": "Level",
+        "type": "custom",
+        "query": "Trace,Debug,Information,Warning,Error,Critical",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "hide": 0,
+        "skipUrlSync": false,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "All",
+            "value": "$__all"
+          },
+          {
+            "selected": false,
+            "text": "Trace",
+            "value": "Trace"
+          },
+          {
+            "selected": false,
+            "text": "Debug",
+            "value": "Debug"
+          },
+          {
+            "selected": false,
+            "text": "Information",
+            "value": "Information"
+          },
+          {
+            "selected": false,
+            "text": "Warning",
+            "value": "Warning"
+          },
+          {
+            "selected": false,
+            "text": "Error",
+            "value": "Error"
+          },
+          {
+            "selected": false,
+            "text": "Critical",
+            "value": "Critical"
+          }
+        ]
+      },
+      {
+        "name": "search",
+        "label": "Text",
+        "type": "textbox",
+        "query": "",
+        "hide": 0,
+        "current": {
+          "selected": true,
+          "text": "",
+          "value": ""
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "",
+            "value": ""
+          }
+        ]
+      },
+      {
+        "name": "error_code",
+        "label": "Error code",
+        "type": "textbox",
+        "query": "",
+        "hide": 0,
+        "current": {
+          "selected": true,
+          "text": "",
+          "value": ""
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "",
+            "value": ""
+          }
+        ]
+      },
+      {
+        "name": "slow",
+        "label": "Slow trace",
+        "type": "custom",
+        "query": "500ms,1s,2s,5s,10s",
+        "multi": false,
+        "includeAll": false,
+        "hide": 0,
+        "current": {
+          "selected": true,
+          "text": "1s",
+          "value": "1s"
+        },
+        "options": [
+          {
+            "selected": false,
+            "text": "500ms",
+            "value": "500ms"
+          },
+          {
+            "selected": true,
+            "text": "1s",
+            "value": "1s"
+          },
+          {
+            "selected": false,
+            "text": "2s",
+            "value": "2s"
+          },
+          {
+            "selected": false,
+            "text": "5s",
+            "value": "5s"
+          },
+          {
+            "selected": false,
+            "text": "10s",
+            "value": "10s"
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "type": "row",
+      "title": "Logs",
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 2,
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "type": "stat",
+      "title": "Errors",
+      "description": "Entries with the level Error or Critical",
+      "datasource": {
+        "type": "loki",
+        "uid": "${ds_loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${ds_loki}"
+          },
+          "editorMode": "code",
+          "expr": "sum(count_over_time({service_name=~\"$service\"} | deployment_environment_name=~\"$environment\" | severity_number >= 17 [$__range]))",
+          "queryType": "instant"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 3,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 4,
+        "h": 4
+      },
+      "type": "stat",
+      "title": "Warnings",
+      "description": "Entries with the level Warning",
+      "datasource": {
+        "type": "loki",
+        "uid": "${ds_loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${ds_loki}"
+          },
+          "editorMode": "code",
+          "expr": "sum(count_over_time({service_name=~\"$service\"} | deployment_environment_name=~\"$environment\" | severity_text=\"Warning\" [$__range]))",
+          "queryType": "instant"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 4,
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 20,
+        "h": 8
+      },
+      "type": "timeseries",
+      "title": "Log volume by level",
+      "description": "",
+      "datasource": {
+        "type": "loki",
+        "uid": "${ds_loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${ds_loki}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (severity_text) (count_over_time({service_name=~\"$service\"} | deployment_environment_name=~\"$environment\" [$__auto]))",
+          "queryType": "range",
+          "legendFormat": "{{severity_text}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 80,
+            "showPoints": "auto",
+            "spanNulls": 180000,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Trace"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8e8e8e"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Debug"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Information"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Warning"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "yellow"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Error"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Critical"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 10
+      },
+      "type": "table",
+      "title": "Errors by source and type",
+      "description": "Entries with the level Error or Critical. Framework entries have no type; their source is the logger category.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${ds_loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${ds_loki}"
+          },
+          "editorMode": "code",
+          "expr": "topk(50, sum by (service_name, scruffy_log_type, source, exception_type) (count_over_time({service_name=~\"$service\"} | deployment_environment_name=~\"$environment\" | severity_number >= 17 | label_format source=`{{if .scruffy_log_source}}{{.scruffy_log_source}}{{else}}{{.scope_name}}{{end}}` [$__range])))",
+          "queryType": "instant"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "service_name": 0,
+              "scruffy_log_type": 1,
+              "source": 2,
+              "exception_type": 3
+            },
+            "renameByName": {
+              "service_name": "Service",
+              "scruffy_log_type": "Type",
+              "source": "Source",
+              "exception_type": "Exception"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "minWidth": 80
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byType",
+              "options": "number"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Count"
+              },
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Count",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 12,
+        "h": 10
+      },
+      "type": "logs",
+      "title": "Warnings and errors",
+      "description": "",
+      "datasource": {
+        "type": "loki",
+        "uid": "${ds_loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${ds_loki}"
+          },
+          "editorMode": "code",
+          "expr": "{service_name=~\"$service\"} | deployment_environment_name=~\"$environment\" | severity_number >= 13 | line_format `[{{.service_name}}] {{if .scruffy_log_source}}{{.scruffy_log_type}}: {{.scruffy_log_source}}{{if .scruffy_log_sub_source}}|{{.scruffy_log_sub_source}}{{end}}{{else}}{{.scope_name}}{{end}} - {{__line__}}{{if .scruffy_log_additional_information}} - {{.scruffy_log_additional_information}}{{end}}{{if .scruffy_error_code}} (error code {{.scruffy_error_code}}){{end}}{{if .scruffy_log_custom_data}} {{.scruffy_log_custom_data}}{{end}}{{if .exception_stacktrace}}\n{{.exception_stacktrace}}{{end}}`",
+          "queryType": "range",
+          "maxLines": 500
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none",
+        "prettifyLogMessage": false
+      }
+    },
+    {
+      "id": 7,
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 24,
+        "h": 12
+      },
+      "type": "logs",
+      "title": "Log entries",
+      "description": "Filtered by the variables Level, Text, and Error code. Text is a case-insensitive regular expression for the message.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${ds_loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${ds_loki}"
+          },
+          "editorMode": "code",
+          "expr": "{service_name=~\"$service\"} |~ `(?i)${search:raw}` | deployment_environment_name=~\"$environment\" | severity_text=~\"$level\" | scruffy_error_code=~`(?i)(0x)?${error_code:raw}.*` | line_format `[{{.service_name}}] {{if .scruffy_log_source}}{{.scruffy_log_type}}: {{.scruffy_log_source}}{{if .scruffy_log_sub_source}}|{{.scruffy_log_sub_source}}{{end}}{{else}}{{.scope_name}}{{end}} - {{__line__}}{{if .scruffy_log_additional_information}} - {{.scruffy_log_additional_information}}{{end}}{{if .scruffy_error_code}} (error code {{.scruffy_error_code}}){{end}}{{if .scruffy_log_custom_data}} {{.scruffy_log_custom_data}}{{end}}{{if .exception_stacktrace}}\n{{.exception_stacktrace}}{{end}}`",
+          "queryType": "range",
+          "maxLines": 500
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none",
+        "prettifyLogMessage": false
+      }
+    },
+    {
+      "id": 8,
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 24,
+        "h": 1
+      },
+      "type": "row",
+      "title": "Jobs",
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 9,
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 10,
+        "h": 9
+      },
+      "type": "timeseries",
+      "title": "Job log entries by job",
+      "description": "",
+      "datasource": {
+        "type": "loki",
+        "uid": "${ds_loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${ds_loki}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (scruffy_log_source) (count_over_time({service_name=~\"$service\"} | deployment_environment_name=~\"$environment\" | scruffy_log_type=\"Job\" [$__auto]))",
+          "queryType": "range",
+          "legendFormat": "{{scruffy_log_source}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 80,
+            "showPoints": "auto",
+            "spanNulls": 180000,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "gridPos": {
+        "x": 10,
+        "y": 32,
+        "w": 14,
+        "h": 9
+      },
+      "type": "logs",
+      "title": "Job log entries",
+      "description": "",
+      "datasource": {
+        "type": "loki",
+        "uid": "${ds_loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${ds_loki}"
+          },
+          "editorMode": "code",
+          "expr": "{service_name=~\"$service\"} | deployment_environment_name=~\"$environment\" | scruffy_log_type=\"Job\" | line_format `[{{.service_name}}] {{if .scruffy_log_source}}{{.scruffy_log_type}}: {{.scruffy_log_source}}{{if .scruffy_log_sub_source}}|{{.scruffy_log_sub_source}}{{end}}{{else}}{{.scope_name}}{{end}} - {{__line__}}{{if .scruffy_log_additional_information}} - {{.scruffy_log_additional_information}}{{end}}{{if .scruffy_error_code}} (error code {{.scruffy_error_code}}){{end}}{{if .scruffy_log_custom_data}} {{.scruffy_log_custom_data}}{{end}}{{if .exception_stacktrace}}\n{{.exception_stacktrace}}{{end}}`",
+          "queryType": "range",
+          "maxLines": 500
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none",
+        "prettifyLogMessage": false
+      }
+    },
+    {
+      "id": 11,
+      "gridPos": {
+        "x": 0,
+        "y": 41,
+        "w": 24,
+        "h": 1
+      },
+      "type": "row",
+      "title": "HTTP server",
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 12,
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 8,
+        "h": 8
+      },
+      "type": "timeseries",
+      "title": "HTTP server: request rate",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds_metrics}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_metrics}"
+          },
+          "editorMode": "code",
+          "range": true,
+          "expr": "sum by (job, http_route) (rate({__name__=~\"http_server_request_duration(_seconds)?_count\", job=~\"Scruffy/$service\"}[$__rate_interval]) * on (job, instance) group_left () max by (job, instance) (target_info{job=~\"Scruffy/$service\", deployment_environment_name=~\"$environment\"}))",
+          "legendFormat": "{{job}} {{http_route}}",
+          "interval": "1m"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "spanNulls": 180000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "gridPos": {
+        "x": 8,
+        "y": 42,
+        "w": 8,
+        "h": 8
+      },
+      "type": "timeseries",
+      "title": "HTTP server: error rate",
+      "description": "Share of requests answered with a status code of 5xx",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds_metrics}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_metrics}"
+          },
+          "editorMode": "code",
+          "range": true,
+          "expr": "sum by (job, http_route) (rate({__name__=~\"http_server_request_duration(_seconds)?_count\", job=~\"Scruffy/$service\", http_response_status_code=~\"5..\"}[$__rate_interval]) * on (job, instance) group_left () max by (job, instance) (target_info{job=~\"Scruffy/$service\", deployment_environment_name=~\"$environment\"})) / sum by (job, http_route) (rate({__name__=~\"http_server_request_duration(_seconds)?_count\", job=~\"Scruffy/$service\"}[$__rate_interval]) * on (job, instance) group_left () max by (job, instance) (target_info{job=~\"Scruffy/$service\", deployment_environment_name=~\"$environment\"}))",
+          "legendFormat": "{{job}} {{http_route}}",
+          "interval": "1m"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "spanNulls": 180000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "gridPos": {
+        "x": 16,
+        "y": 42,
+        "w": 8,
+        "h": 8
+      },
+      "type": "timeseries",
+      "title": "HTTP server: latency",
+      "description": "Quantiles of all requests",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds_metrics}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_metrics}"
+          },
+          "editorMode": "code",
+          "range": true,
+          "expr": "histogram_quantile(0.5, sum by (le, job) (rate({__name__=~\"http_server_request_duration(_seconds)?_bucket\", job=~\"Scruffy/$service\"}[$__rate_interval]) * on (job, instance) group_left () max by (job, instance) (target_info{job=~\"Scruffy/$service\", deployment_environment_name=~\"$environment\"})))",
+          "legendFormat": "{{job}} p50",
+          "interval": "1m"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_metrics}"
+          },
+          "editorMode": "code",
+          "range": true,
+          "expr": "histogram_quantile(0.95, sum by (le, job) (rate({__name__=~\"http_server_request_duration(_seconds)?_bucket\", job=~\"Scruffy/$service\"}[$__rate_interval]) * on (job, instance) group_left () max by (job, instance) (target_info{job=~\"Scruffy/$service\", deployment_environment_name=~\"$environment\"})))",
+          "legendFormat": "{{job}} p95",
+          "interval": "1m"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_metrics}"
+          },
+          "editorMode": "code",
+          "range": true,
+          "expr": "histogram_quantile(0.99, sum by (le, job) (rate({__name__=~\"http_server_request_duration(_seconds)?_bucket\", job=~\"Scruffy/$service\"}[$__rate_interval]) * on (job, instance) group_left () max by (job, instance) (target_info{job=~\"Scruffy/$service\", deployment_environment_name=~\"$environment\"})))",
+          "legendFormat": "{{job}} p99",
+          "interval": "1m"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "spanNulls": 180000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 15,
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 24,
+        "h": 1
+      },
+      "type": "row",
+      "title": "HTTP client",
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 16,
+      "gridPos": {
+        "x": 0,
+        "y": 51,
+        "w": 8,
+        "h": 8
+      },
+      "type": "timeseries",
+      "title": "HTTP client: request rate",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds_metrics}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_metrics}"
+          },
+          "editorMode": "code",
+          "range": true,
+          "expr": "sum by (job, server_address) (rate({__name__=~\"http_client_request_duration(_seconds)?_count\", job=~\"Scruffy/$service\"}[$__rate_interval]) * on (job, instance) group_left () max by (job, instance) (target_info{job=~\"Scruffy/$service\", deployment_environment_name=~\"$environment\"}))",
+          "legendFormat": "{{job}} {{server_address}}",
+          "interval": "1m"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "spanNulls": 180000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 17,
+      "gridPos": {
+        "x": 8,
+        "y": 51,
+        "w": 8,
+        "h": 8
+      },
+      "type": "timeseries",
+      "title": "HTTP client: error rate",
+      "description": "Share of requests which failed or were answered with a status code of 4xx or 5xx",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds_metrics}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_metrics}"
+          },
+          "editorMode": "code",
+          "range": true,
+          "expr": "sum by (job, server_address) (rate({__name__=~\"http_client_request_duration(_seconds)?_count\", job=~\"Scruffy/$service\", error_type!=\"\"}[$__rate_interval]) * on (job, instance) group_left () max by (job, instance) (target_info{job=~\"Scruffy/$service\", deployment_environment_name=~\"$environment\"})) / sum by (job, server_address) (rate({__name__=~\"http_client_request_duration(_seconds)?_count\", job=~\"Scruffy/$service\"}[$__rate_interval]) * on (job, instance) group_left () max by (job, instance) (target_info{job=~\"Scruffy/$service\", deployment_environment_name=~\"$environment\"}))",
+          "legendFormat": "{{job}} {{server_address}}",
+          "interval": "1m"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "spanNulls": 180000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 18,
+      "gridPos": {
+        "x": 16,
+        "y": 51,
+        "w": 8,
+        "h": 8
+      },
+      "type": "timeseries",
+      "title": "HTTP client: latency",
+      "description": "Quantiles of all requests",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds_metrics}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_metrics}"
+          },
+          "editorMode": "code",
+          "range": true,
+          "expr": "histogram_quantile(0.5, sum by (le, job) (rate({__name__=~\"http_client_request_duration(_seconds)?_bucket\", job=~\"Scruffy/$service\"}[$__rate_interval]) * on (job, instance) group_left () max by (job, instance) (target_info{job=~\"Scruffy/$service\", deployment_environment_name=~\"$environment\"})))",
+          "legendFormat": "{{job}} p50",
+          "interval": "1m"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_metrics}"
+          },
+          "editorMode": "code",
+          "range": true,
+          "expr": "histogram_quantile(0.95, sum by (le, job) (rate({__name__=~\"http_client_request_duration(_seconds)?_bucket\", job=~\"Scruffy/$service\"}[$__rate_interval]) * on (job, instance) group_left () max by (job, instance) (target_info{job=~\"Scruffy/$service\", deployment_environment_name=~\"$environment\"})))",
+          "legendFormat": "{{job}} p95",
+          "interval": "1m"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds_metrics}"
+          },
+          "editorMode": "code",
+          "range": true,
+          "expr": "histogram_quantile(0.99, sum by (le, job) (rate({__name__=~\"http_client_request_duration(_seconds)?_bucket\", job=~\"Scruffy/$service\"}[$__rate_interval]) * on (job, instance) group_left () max by (job, instance) (target_info{job=~\"Scruffy/$service\", deployment_environment_name=~\"$environment\"})))",
+          "legendFormat": "{{job}} p99",
+          "interval": "1m"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "spanNulls": 180000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 19,
+      "gridPos": {
+        "x": 0,
+        "y": 59,
+        "w": 24,
+        "h": 1
+      },
+      "type": "row",
+      "title": "Traces",
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 20,
+      "gridPos": {
+        "x": 0,
+        "y": 60,
+        "w": 24,
+        "h": 8
+      },
+      "type": "table",
+      "title": "Recent traces",
+      "description": "",
+      "datasource": {
+        "type": "tempo",
+        "uid": "${ds_tempo}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "${ds_tempo}"
+          },
+          "queryType": "traceql",
+          "tableType": "traces",
+          "limit": 50,
+          "query": "{resource.service.name=~\"${service:pipe}\" && resource.deployment.environment.name=~\"${environment:pipe}\"}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 21,
+      "gridPos": {
+        "x": 0,
+        "y": 68,
+        "w": 12,
+        "h": 9
+      },
+      "type": "table",
+      "title": "Slow traces",
+      "description": "Traces which took longer than the variable Slow trace",
+      "datasource": {
+        "type": "tempo",
+        "uid": "${ds_tempo}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "${ds_tempo}"
+          },
+          "queryType": "traceql",
+          "tableType": "traces",
+          "limit": 50,
+          "query": "{resource.service.name=~\"${service:pipe}\" && resource.deployment.environment.name=~\"${environment:pipe}\" && traceDuration > $slow}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 22,
+      "gridPos": {
+        "x": 12,
+        "y": 68,
+        "w": 12,
+        "h": 9
+      },
+      "type": "table",
+      "title": "Failed traces",
+      "description": "Traces with at least one failed span",
+      "datasource": {
+        "type": "tempo",
+        "uid": "${ds_tempo}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "${ds_tempo}"
+          },
+          "queryType": "traceql",
+          "tableType": "traces",
+          "limit": 50,
+          "query": "{resource.service.name=~\"${service:pipe}\" && resource.deployment.environment.name=~\"${environment:pipe}\" && status = error}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    }
+  ]
+}
