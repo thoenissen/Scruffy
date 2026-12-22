@@ -34,10 +34,8 @@
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.1" />
   </ItemGroup>
   <ItemGroup>
-    <Folder Include="Entity\Queryable\General\" />
     <Folder Include="Entity\Queryable\Account\" />
     <Folder Include="Entity\Queryable\Reminder\" />
-    <Folder Include="Entity\Repositories\General\" />
     <Folder Include="Entity\Repositories\Account\" />
     <Folder Include="Entity\Repositories\Reminder\" />
   </ItemGroup>

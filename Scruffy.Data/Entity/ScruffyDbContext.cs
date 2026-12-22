@@ -7,7 +7,6 @@ using Scruffy.Data.Entity.Tables.Calendar;
 using Scruffy.Data.Entity.Tables.CoreData;
 using Scruffy.Data.Entity.Tables.Developer;
 using Scruffy.Data.Entity.Tables.Discord;
-using Scruffy.Data.Entity.Tables.General;
 using Scruffy.Data.Entity.Tables.Guild;
 using Scruffy.Data.Entity.Tables.GuildWars2.Account;
 using Scruffy.Data.Entity.Tables.GuildWars2.DpsReports;
@@ -721,9 +720,6 @@ public class ScruffyDbContext : IdentityDbContext<UserEntity, RoleEntity, long, 
 
         ConfigureCoreData(modelBuilder);
         ConfigureDiscord(modelBuilder);
-
-        // General
-        modelBuilder.Entity<LogEntryEntity>();
 
         ConfigureRaid(modelBuilder);
 

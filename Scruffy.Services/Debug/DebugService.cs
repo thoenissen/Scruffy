@@ -1,13 +1,9 @@
-﻿using System.IO;
-
-using Discord;
+﻿using Discord;
 
 using Scruffy.Data.Converter;
 using Scruffy.Data.Entity;
 using Scruffy.Data.Entity.Repositories.Account;
-using Scruffy.Data.Entity.Repositories.General;
 using Scruffy.Data.Entity.Repositories.Guild;
-using Scruffy.Data.Entity.Tables.General;
 using Scruffy.Data.Entity.Tables.Guild;
 using Scruffy.Data.Enumerations.GuildWars2;
 using Scruffy.Services.Discord.Interfaces;
@@ -75,152 +71,23 @@ public class DebugService
     }
 
     /// <summary>
-    /// Posting a specific log entry
-    /// </summary>
-    /// <param name="commandContext">Command context</param>
-    /// <param name="id">Id</param>
-    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
-    public async Task PostLogEntry(IContextContainer commandContext, int id)
-    {
-        using (var dbFactory = RepositoryFactory.CreateInstance())
-        {
-            var logEntry = dbFactory.GetRepository<LogEntryRepository>()
-                                    .GetQuery()
-                                    .FirstOrDefault(obj => obj.Id == id);
-
-            if (logEntry != null)
-            {
-                var memoryStream = new MemoryStream();
-
-                await using (memoryStream.ConfigureAwait(false))
-                {
-                    var writer = new StreamWriter(memoryStream);
-
-                    await using (writer.ConfigureAwait(false))
-                    {
-                        await writer.WriteAsync(nameof(logEntry.Id))
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(": ")
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(logEntry.Id.ToString())
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(Environment.NewLine)
-                                    .ConfigureAwait(false);
-
-                        await writer.WriteAsync(nameof(logEntry.TimeStamp))
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(": ")
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(logEntry.TimeStamp.ToString("G"))
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(Environment.NewLine)
-                                    .ConfigureAwait(false);
-
-                        await writer.WriteAsync(nameof(logEntry.Type))
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(": ")
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(logEntry.Type.ToString())
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(Environment.NewLine)
-                                    .ConfigureAwait(false);
-
-                        await writer.WriteAsync(nameof(logEntry.Source))
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(": ")
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(logEntry.Source)
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(Environment.NewLine)
-                                    .ConfigureAwait(false);
-
-                        await writer.WriteAsync(nameof(logEntry.SubSource))
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(": ")
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(logEntry.SubSource)
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(Environment.NewLine)
-                                    .ConfigureAwait(false);
-
-                        await writer.WriteAsync(nameof(logEntry.Message))
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(": ")
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(logEntry.Message)
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(Environment.NewLine)
-                                    .ConfigureAwait(false);
-
-                        await writer.WriteAsync(nameof(logEntry.AdditionalInformation))
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(": ")
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(logEntry.AdditionalInformation)
-                                    .ConfigureAwait(false);
-                        await writer.WriteAsync(Environment.NewLine)
-                                    .ConfigureAwait(false);
-
-                        await writer.FlushAsync()
-                                    .ConfigureAwait(false);
-
-                        memoryStream.Position = 0;
-
-                        await commandContext.Channel
-                                            .SendFileAsync(new FileAttachment(memoryStream, "entry.txt"))
-                                            .ConfigureAwait(false);
-                    }
-                }
-            }
-            else
-            {
-                await commandContext.ReplyAsync("Unknown log entry")
-                                    .ConfigureAwait(false);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Posting log overview
+    /// Posting the number of unprocessed guild log entries, if there are any
     /// </summary>
     /// <param name="channel">Channel</param>
-    /// <param name="date">Date</param>
-    /// <param name="suppressEmpty">Suppress empty overview</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
-    public async Task PostLogOverview(IMessageChannel channel, DateTime date, bool suppressEmpty)
+    public async Task PostLogOverview(IMessageChannel channel)
     {
         using (var dbFactory = RepositoryFactory.CreateInstance())
         {
-            var dayStart = date.Date;
-            var dayEnd = date.Date.AddDays(1);
+            var guildLogEntriesText = GetUnprocessedGuildLogEntriesText(dbFactory);
 
-            var logEntries = dbFactory.GetRepository<LogEntryRepository>()
-                                      .GetQuery()
-                                      .Where(obj => obj.TimeStamp >= dayStart
-                                                    && obj.TimeStamp < dayEnd)
-                                      .ToList();
-
-            if (suppressEmpty == false
-                || logEntries.Count > 0)
+            if (guildLogEntriesText.Length > 0)
             {
                 var builder = new EmbedBuilder().WithTitle("Bot state report")
                                                 .WithColor(Color.Green)
                                                 .WithFooter("Scruffy", "https://cdn.discordapp.com/app-icons/838381119585648650/823930922cbe1e5a9fa8552ed4b2a392.png?size=64")
-                                                .WithTimestamp(DateTime.Now);
-
-                var logEntriesText = GetLogEntriesText(logEntries);
-
-                if (logEntriesText.Length > 0)
-                {
-                    builder.AddField($"Log entries  {date:yyyy-MM-dd}", $"```{Environment.NewLine}{logEntriesText}```");
-                }
-
-                var guildLogEntriesText = GetUnprocessedGuildLogEntriesText(dbFactory);
-
-                if (guildLogEntriesText.Length > 0)
-                {
-                    builder.AddField("Unprocessed guild log entries", $"```{Environment.NewLine}{guildLogEntriesText}```");
-                }
+                                                .WithTimestamp(DateTime.Now)
+                                                .AddField("Unprocessed guild log entries", $"```{Environment.NewLine}{guildLogEntriesText}```");
 
                 await channel.SendMessageAsync(embed: builder.Build())
                              .ConfigureAwait(false);
@@ -252,39 +119,6 @@ public class DebugService
                                               })
                            .ConfigureAwait(false);
         }
-    }
-
-    /// <summary>
-    /// Get the number of log entries by type and level
-    /// </summary>
-    /// <param name="logEntries">Log entries</param>
-    /// <returns>Overview text</returns>
-    private static string GetLogEntriesText(List<LogEntryEntity> logEntries)
-    {
-        var types = logEntries.GroupBy(obj => new
-                                              {
-                                                  obj.Type,
-                                                  obj.Level
-                                              })
-                              .Select(obj => new
-                                             {
-                                                 GroupKey = obj.Key,
-                                                 Count = obj.Count()
-                                             });
-
-        var stringBuilder = new StringBuilder();
-
-        foreach (var type in types.GroupBy(obj => obj.GroupKey.Type))
-        {
-            stringBuilder.AppendLine(type.Key.ToString());
-
-            foreach (var level in type)
-            {
-                stringBuilder.AppendLine($" - {level.GroupKey.Level}: {level.Count}");
-            }
-        }
-
-        return stringBuilder.ToString();
     }
 
     /// <summary>
