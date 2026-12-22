@@ -1,18 +1,16 @@
-using System.Diagnostics;
-using System.Reflection;
-using System.Threading;
+using System.Security.Cryptography;
 
 using Discord;
 using Discord.Interactions;
 
-using OpenSearch.Net;
+using Microsoft.Extensions.Logging;
 
-using Osc;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Converters;
 
-using Scruffy.Data.Entity;
-using Scruffy.Data.Entity.Repositories.General;
-using Scruffy.Data.Entity.Tables.General;
 using Scruffy.Data.Enumerations.General;
+using Scruffy.Services.Core.Extensions;
+using Scruffy.Services.Core.Telemetry;
 using Scruffy.Services.Discord.Extensions;
 
 namespace Scruffy.Services.Core;
@@ -25,34 +23,53 @@ public class LoggingService
     #region Fields
 
     /// <summary>
-    /// Internal logger
+    /// Attribute: <see cref="LogEntryType"/>
     /// </summary>
-    private static LoggingService _logger;
+    public const string TypeAttribute = "scruffy.log.type";
 
     /// <summary>
-    /// Lock
+    /// Attribute: Source
     /// </summary>
-    private readonly Lock _lock = new();
+    public const string SourceAttribute = "scruffy.log.source";
 
     /// <summary>
-    /// Environment
+    /// Attribute: Additional source specification
     /// </summary>
-    private readonly string _environment;
+    public const string SubSourceAttribute = "scruffy.log.sub_source";
 
     /// <summary>
-    /// OpenSearch client
+    /// Attribute: Additional information
     /// </summary>
-    private readonly OpenSearchClient _openSearchClient;
+    public const string AdditionalInformationAttribute = "scruffy.log.additional_information";
 
     /// <summary>
-    /// Stop watch
+    /// Attribute: Custom data as JSON
     /// </summary>
-    private readonly Stopwatch _stopwatch = Stopwatch.StartNew();
+    public const string CustomDataAttribute = "scruffy.log.custom_data";
 
     /// <summary>
-    /// Limiting counter
+    /// Attribute: Error code which is shown to the user
     /// </summary>
-    private int _limitCounter;
+    public const string ErrorCodeAttribute = "scruffy.error_code";
+
+    /// <summary>
+    /// Serializer settings of the custom data
+    /// </summary>
+    private static readonly JsonSerializerSettings _customDataSerializerSettings = new()
+                                                                                   {
+                                                                                       ReferenceLoopHandling = ReferenceLoopHandling.Ignore,
+                                                                                       Converters = [new StringEnumConverter()]
+                                                                                   };
+
+    /// <summary>
+    /// Current instance
+    /// </summary>
+    private static LoggingService _current;
+
+    /// <summary>
+    /// Logger or <c>null</c> if the entries are only written to the console
+    /// </summary>
+    private readonly ILogger _logger;
 
     #endregion // Fields
 
@@ -61,32 +78,10 @@ public class LoggingService
     /// <summary>
     /// Constructor
     /// </summary>
-    private LoggingService()
+    /// <param name="logger">Logger</param>
+    private LoggingService(ILogger logger)
     {
-        _environment = ConfigurationService.GetEntry("SCRUFFY_ENVIRONMENT")?.ToLowerInvariant();
-
-        if (ConfigurationService.IsMaintenanceMode == false)
-        {
-            var openSearchUrl = ConfigurationService.GetEntry("SCRUFFY_OPENSEARCH");
-
-            if (string.IsNullOrWhiteSpace(_environment) == false
-                && string.IsNullOrWhiteSpace(openSearchUrl) == false)
-            {
-                var node = new Uri(openSearchUrl);
-                var settings = new ConnectionSettings(node);
-
-                settings.ServerCertificateValidationCallback(CertificateValidations.AllowAll);
-
-                var user = ConfigurationService.GetEntry("SCRUFFY_OPENSEARCH_USER");
-
-                if (string.IsNullOrWhiteSpace(user) == false)
-                {
-                    settings.BasicAuthentication(user, ConfigurationService.GetEntry("SCRUFFY_OPENSEARCH_PASSWORD"));
-                }
-
-                _openSearchClient = new OpenSearchClient(settings);
-            }
-        }
+        _logger = logger;
     }
 
     #endregion // Constructor
@@ -96,9 +91,10 @@ public class LoggingService
     /// <summary>
     /// Initialize
     /// </summary>
-    public static void Initialize()
+    /// <param name="logger">Logger which receives all entries. It must not write to the console, because this service already does. Without a logger, the entries are only written to the console.</param>
+    public static void Initialize(ILogger logger = null)
     {
-        _logger = new LoggingService();
+        _current = new LoggingService(logger);
     }
 
     /// <summary>
@@ -110,10 +106,9 @@ public class LoggingService
     /// <param name="message">Message</param>
     /// <param name="additionalInformation">Additional information</param>
     /// <param name="ex">Exception</param>
-    /// <returns>Log entry id</returns>
-    public static long? AddTextCommandLogEntry(LogEntryLevel level, string qualifiedCommandName, string lastUserCommand, string message, string additionalInformation = null, Exception ex = null)
+    public static void AddTextCommandLogEntry(LogEntryLevel level, string qualifiedCommandName, string lastUserCommand, string message, string additionalInformation = null, Exception ex = null)
     {
-        return _logger?.WriteLine<object>(LogEntryType.Command, level, qualifiedCommandName, lastUserCommand, message, additionalInformation, ex, null);
+        _current?.WriteLine<object>(LogEntryType.Command, level, qualifiedCommandName, lastUserCommand, message, additionalInformation, ex, null);
     }
 
     /// <summary>
@@ -124,10 +119,26 @@ public class LoggingService
     /// <param name="message">Message</param>
     /// <param name="additionalInformation">Additional information</param>
     /// <param name="ex">Exception</param>
-    /// <returns>Log entry id</returns>
-    public static long? AddInteractionLogEntry(LogEntryLevel level, string customId, string message, string additionalInformation, Exception ex = null)
+    public static void AddInteractionLogEntry(LogEntryLevel level, string customId, string message, string additionalInformation, Exception ex = null)
     {
-        return _logger?.WriteLine<object>(LogEntryType.ComponentInteraction, level, customId, null, message, additionalInformation, ex, null);
+        _current?.WriteLine<object>(LogEntryType.ComponentInteraction, level, customId, null, message, additionalInformation, ex, null);
+    }
+
+    /// <summary>
+    /// Adding a log entry for an unhandled exception which is reported to the user with an error code
+    /// </summary>
+    /// <param name="customId">Custom id</param>
+    /// <param name="message">Message</param>
+    /// <param name="additionalInformation">Additional information</param>
+    /// <param name="ex">Exception</param>
+    /// <returns>Random error code, which is also an attribute of the log entry (<c>0x</c> followed by six hexadecimal digits)</returns>
+    public static int AddInteractionErrorLogEntry(string customId, string message, string additionalInformation, Exception ex)
+    {
+        var errorCode = RandomNumberGenerator.GetInt32(0x100000, 0x1000000);
+
+        _current?.WriteLine<object>(LogEntryType.ComponentInteraction, LogEntryLevel.CriticalError, customId, null, message, additionalInformation, ex, null, errorCode);
+
+        return errorCode;
     }
 
     /// <summary>
@@ -139,10 +150,9 @@ public class LoggingService
     /// <param name="message">Message</param>
     /// <param name="additionalInformation">Additional information</param>
     /// <param name="ex">Exception</param>
-    /// <returns>Log entry id</returns>
-    public static long? AddMessageComponentCommandLogEntry(LogEntryLevel level, string group, string command, string message, string additionalInformation = null, Exception ex = null)
+    public static void AddMessageComponentCommandLogEntry(LogEntryLevel level, string group, string command, string message, string additionalInformation = null, Exception ex = null)
     {
-        return _logger?.WriteLine<object>(LogEntryType.Command, level, group, command, message, additionalInformation, ex, null);
+        _current?.WriteLine<object>(LogEntryType.Command, level, group, command, message, additionalInformation, ex, null);
     }
 
     /// <summary>
@@ -153,10 +163,9 @@ public class LoggingService
     /// <param name="message">Message</param>
     /// <param name="additionalInformation">Additional information</param>
     /// <param name="ex">Exception</param>
-    /// <returns>Log entry id</returns>
-    public static long? AddJobLogEntry(LogEntryLevel level, string className, string message, string additionalInformation = null, Exception ex = null)
+    public static void AddJobLogEntry(LogEntryLevel level, string className, string message, string additionalInformation = null, Exception ex = null)
     {
-        return _logger?.WriteLine<object>(LogEntryType.Job, level, className, null, message, additionalInformation, ex, null);
+        _current?.WriteLine<object>(LogEntryType.Job, level, className, null, message, additionalInformation, ex, null);
     }
 
     /// <summary>
@@ -168,10 +177,9 @@ public class LoggingService
     /// <param name="message">Message</param>
     /// <param name="additionalInformation">Additional information</param>
     /// <param name="ex">Exception</param>
-    /// <returns>Log entry id</returns>
-    public static long? AddJobLogEntry(LogEntryLevel level, string className, string action, string message, string additionalInformation = null, Exception ex = null)
+    public static void AddJobLogEntry(LogEntryLevel level, string className, string action, string message, string additionalInformation = null, Exception ex = null)
     {
-        return _logger?.WriteLine<object>(LogEntryType.Job, level, className, action, message, additionalInformation, ex, null);
+        _current?.WriteLine<object>(LogEntryType.Job, level, className, action, message, additionalInformation, ex, null);
     }
 
     /// <summary>
@@ -182,10 +190,9 @@ public class LoggingService
     /// <param name="message">Message</param>
     /// <param name="additionalInformation">Additional information</param>
     /// <param name="ex">Exception</param>
-    /// <returns>Log entry id</returns>
-    public static long? AddServiceLogEntry(LogEntryLevel level, string className, string message, string additionalInformation, Exception ex = null)
+    public static void AddServiceLogEntry(LogEntryLevel level, string className, string message, string additionalInformation, Exception ex = null)
     {
-        return _logger?.WriteLine<object>(LogEntryType.Service, level, className, null, message, additionalInformation, ex, null);
+        _current?.WriteLine<object>(LogEntryType.Service, level, className, null, message, additionalInformation, ex, null);
     }
 
     /// <summary>
@@ -197,10 +204,9 @@ public class LoggingService
     /// <param name="message">Message</param>
     /// <param name="additionalInformation">Additional information</param>
     /// <param name="customData">Custom data</param>
-    /// <returns>Log entry id</returns>
-    public static long? AddServiceLogEntry<T>(LogEntryLevel level, string className, string message, string additionalInformation, T customData)
+    public static void AddServiceLogEntry<T>(LogEntryLevel level, string className, string message, string additionalInformation, T customData)
     {
-        return _logger?.WriteLine(LogEntryType.Service, level, className, null, message, additionalInformation, null, customData);
+        _current?.WriteLine(LogEntryType.Service, level, className, null, message, additionalInformation, customData as Exception, customData is Exception ? default : customData);
     }
 
     /// <summary>
@@ -212,10 +218,9 @@ public class LoggingService
     /// <param name="message">Message</param>
     /// <param name="additionalInformation">Additional information</param>
     /// <param name="ex">Exception</param>
-    /// <returns>Log entry id</returns>
-    public static long? AddServiceLogEntry(LogEntryLevel level, string className, string action, string message, string additionalInformation, Exception ex = null)
+    public static void AddServiceLogEntry(LogEntryLevel level, string className, string action, string message, string additionalInformation, Exception ex = null)
     {
-        return _logger?.WriteLine<object>(LogEntryType.Service, level, className, action, message, additionalInformation, ex, null);
+        _current?.WriteLine<object>(LogEntryType.Service, level, className, action, message, additionalInformation, ex, null);
     }
 
     /// <summary>
@@ -224,7 +229,7 @@ public class LoggingService
     /// <param name="logMessage">Log message</param>
     public static void AddInteractionServiceLog(LogMessage logMessage)
     {
-        _logger?.WriteLine<object>(LogEntryType.InteractionService, logMessage.Severity.ToLogEntryLevel(), logMessage.Source, null, logMessage.Message, null, logMessage.Exception, null);
+        _current?.WriteLine<object>(LogEntryType.InteractionService, logMessage.Severity.ToLogEntryLevel(), logMessage.Source, null, logMessage.Message, null, logMessage.Exception, null);
     }
 
     /// <summary>
@@ -233,7 +238,44 @@ public class LoggingService
     /// <param name="logMessage">Log message</param>
     public static void AddDiscordClientLog(LogMessage logMessage)
     {
-        _logger?.WriteLine<object>(LogEntryType.DiscordClient, logMessage.Severity.ToLogEntryLevel(), logMessage.Source, null, logMessage.Message, null, logMessage.Exception, null);
+        _current?.WriteLine<object>(LogEntryType.DiscordClient, logMessage.Severity.ToLogEntryLevel(), logMessage.Source, null, logMessage.Message, null, logMessage.Exception, null);
+    }
+
+    /// <summary>
+    /// Adds an attribute if it has a value
+    /// </summary>
+    /// <param name="attributes">Attributes</param>
+    /// <param name="name">Name</param>
+    /// <param name="value">Value</param>
+    private static void AddAttribute(List<KeyValuePair<string, object>> attributes, string name, string value)
+    {
+        if (string.IsNullOrWhiteSpace(value) == false)
+        {
+            attributes.Add(new KeyValuePair<string, object>(name, value));
+        }
+    }
+
+    /// <summary>
+    /// Serializes the custom data
+    /// </summary>
+    /// <typeparam name="T">Custom data type</typeparam>
+    /// <param name="customData">Custom data</param>
+    /// <returns>JSON or <c>null</c> without custom data</returns>
+    private static string SerializeCustomData<T>(T customData)
+    {
+        if (customData == null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonConvert.SerializeObject(customData, _customDataSerializerSettings);
+        }
+        catch (JsonException ex)
+        {
+            return $"The custom data could not be serialized: {ex.Message}";
+        }
     }
 
     /// <summary>
@@ -248,67 +290,44 @@ public class LoggingService
     /// <param name="additionalInformation">Additional Information</param>
     /// <param name="ex">Exception</param>
     /// <param name="customData">Custom data</param>
-    /// <returns>Log entry id</returns>
-    private long? WriteLine<T>(LogEntryType type, LogEntryLevel level, string source, string subSource, string message, string additionalInformation, Exception ex, T customData)
+    /// <param name="errorCode">Error code</param>
+    private void WriteLine<T>(LogEntryType type, LogEntryLevel level, string source, string subSource, string message, string additionalInformation, Exception ex, T customData, int? errorCode = null)
     {
-        Console.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss} {level}] [{source}{(string.IsNullOrWhiteSpace(subSource) ? string.Empty : "|")}{(string.IsNullOrWhiteSpace(subSource) ? string.Empty : subSource)}]: {message}{(string.IsNullOrWhiteSpace(additionalInformation) ? null : " - ")}{additionalInformation}{(ex != null ? $" - {ex}" : string.Empty)}");
+        Console.WriteLine(SecretRedactor.Redact($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss} {level}] [{source}{(string.IsNullOrWhiteSpace(subSource) ? string.Empty : "|")}{(string.IsNullOrWhiteSpace(subSource) ? string.Empty : subSource)}]: {message}{(string.IsNullOrWhiteSpace(additionalInformation) ? null : " - ")}{additionalInformation}{(ex != null ? $" - {ex}" : string.Empty)}"));
 
-        long? logEntryId = null;
-
-        lock (_lock)
+        if (_logger == null)
         {
-            var logEntry = new LogEntryEntity
-                           {
-                               TimeStamp = DateTime.Now,
-                               Level = level,
-                               Type = type,
-                               Source = source,
-                               SubSource = subSource,
-                               Message = message,
-                               AdditionalInformation = additionalInformation,
-                               Exception = ex?.ToString()
-                           };
-
-            if (_stopwatch.Elapsed > TimeSpan.FromMinutes(1))
-            {
-                _limitCounter = 0;
-            }
-
-            if (++_limitCounter < 120
-                && (int)level >= (int)LogEntryLevel.Warning)
-            {
-                using (var dbFactory = RepositoryFactory.CreateInstance())
-                {
-                    if (dbFactory.GetRepository<LogEntryRepository>()
-                                 .Add(logEntry))
-                    {
-                        logEntryId = logEntry.Id;
-                    }
-                }
-            }
-
-            if (_openSearchClient != null)
-            {
-                var openSearchEntry = new
-                                      {
-                                          logEntry.TimeStamp,
-                                          Level = logEntry.Level.ToString(),
-                                          Type = logEntry.Type.ToString(),
-                                          logEntry.Source,
-                                          logEntry.SubSource,
-                                          logEntry.Message,
-                                          logEntry.AdditionalInformation,
-                                          Environment = _environment,
-                                          Application = Assembly.GetEntryAssembly()?.GetName().Name ?? "Unknown Application",
-                                          Exception = ex?.ToString(),
-                                          Custom = customData
-                                      };
-
-                _openSearchClient.Index(openSearchEntry, obj => obj.Index($"scruffy-{_environment}-{DateTime.Today:yyyy-MM}"));
-            }
+            return;
         }
 
-        return logEntryId;
+        try
+        {
+            var attributes = new List<KeyValuePair<string, object>>
+                             {
+                                 new(TypeAttribute, type.ToString())
+                             };
+
+            AddAttribute(attributes, SourceAttribute, source);
+            AddAttribute(attributes, SubSourceAttribute, subSource);
+            AddAttribute(attributes, AdditionalInformationAttribute, additionalInformation);
+            AddAttribute(attributes, CustomDataAttribute, SerializeCustomData(customData));
+
+            if (errorCode != null)
+            {
+                attributes.Add(new KeyValuePair<string, object>(ErrorCodeAttribute, $"0x{errorCode:X}"));
+            }
+
+            _logger.Log(level.ToLogLevel(),
+                        default,
+                        attributes,
+                        ex,
+                        (_, exception) => message ?? exception?.Message ?? string.Empty);
+        }
+        catch (Exception loggerException)
+        {
+            // A log entry must never interrupt the caller
+            Console.WriteLine(SecretRedactor.Redact($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss} {LogEntryLevel.Error}] [{nameof(LoggingService)}]: The log entry could not be exported. - {loggerException}"));
+        }
     }
 
     #endregion // Methods

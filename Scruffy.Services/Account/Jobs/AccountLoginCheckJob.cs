@@ -67,7 +67,7 @@ public class AccountLoginCheckJob : LocatedAsyncJob
                 }
                 catch (Exception ex)
                 {
-                    LoggingService.AddJobLogEntry(LogEntryLevel.CriticalError, nameof(AccountLoginCheckJob), account.Name, ex.Message, ex.ToString());
+                    LoggingService.AddJobLogEntry(LogEntryLevel.CriticalError, nameof(AccountLoginCheckJob), account.Name, ex.Message, null, ex);
                 }
             }
         }

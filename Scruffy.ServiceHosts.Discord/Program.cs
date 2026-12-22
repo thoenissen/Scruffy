@@ -1,9 +1,11 @@
+using System.Runtime.InteropServices;
 using System.Threading;
 
 using Scruffy.Data.Enumerations.General;
 using Scruffy.ServiceHosts.Discord.Discord;
 using Scruffy.ServiceHosts.Discord.Endpoints;
 using Scruffy.Services.Core;
+using Scruffy.Services.Core.Telemetry;
 
 namespace Scruffy.ServiceHosts.Discord;
 
@@ -24,6 +26,16 @@ public class Program
     /// </summary>
     private static readonly ManualResetEventSlim _shutdownComplete = new(false);
 
+    /// <summary>
+    /// Telemetry
+    /// </summary>
+    private static TelemetryService _telemetry;
+
+    /// <summary>
+    /// Registration of the termination signal, which has to stay referenced until the process exits
+    /// </summary>
+    private static PosixSignalRegistration _terminationRegistration;
+
     #endregion // Fields
 
     #region Methods
@@ -37,9 +49,13 @@ public class Program
         Console.CancelKeyPress += OnCancelKeyPress;
         AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
 
+        // The runtime does not raise ProcessExit for SIGTERM, which stops a container
+        _terminationRegistration = PosixSignalRegistration.Create(PosixSignal.SIGTERM, OnTerminationSignal);
+
         try
         {
-            LoggingService.Initialize();
+            _telemetry = TelemetryService.Start("Scruffy.ServiceHosts.Discord");
+
             LoggingService.AddServiceLogEntry(LogEntryLevel.Information, nameof(Program), "Start", null);
 
             var discordBot = new DiscordBot();
@@ -90,6 +106,19 @@ public class Program
     }
 
     /// <summary>
+    /// The process was asked to terminate
+    /// </summary>
+    /// <param name="context">Context</param>
+    private static void OnTerminationSignal(PosixSignalContext context)
+    {
+        LoggingService.AddServiceLogEntry(LogEntryLevel.Information, nameof(Program), "OnTerminationSignal", null);
+
+        context.Cancel = true;
+
+        _waitForExitTaskSource.TrySetResult(true);
+    }
+
+    /// <summary>
     /// Occurs when the default application domain's parent process exits
     /// </summary>
     /// <param name="sender">Sender</param>
@@ -101,6 +130,9 @@ public class Program
         _waitForExitTaskSource.TrySetResult(true);
 
         _shutdownComplete.Wait(TimeSpan.FromSeconds(30));
+
+        // This is the last step of every exit, so the telemetry also contains the entries of the shutdown
+        _telemetry?.Dispose();
     }
 
     #endregion // Methods
