@@ -69,54 +69,7 @@ public class GuildWarsUpdateService : LocatedServiceBase
                                     "https://thatshaman.com/tools/countdown"));
             field.Append(Environment.NewLine);
 
-            var timeSpan = data.When.ToLocalTime() - now;
-
-            if (timeSpan > TimeSpan.Zero)
-            {
-                field.Append("> ");
-                field.Append(LocalizationGroup.GetText("Timespan", "Timespan"));
-                field.Append(": ");
-
-                if (timeSpan.Days > 0)
-                {
-                    field.Append(timeSpan.Days);
-                    field.Append(' ');
-
-                    field.Append(timeSpan.Days == 1
-                                     ? LocalizationGroup.GetText("Day", "Day")
-                                     : LocalizationGroup.GetText("Days", "Days"));
-                    field.Append(' ');
-                }
-
-                if (timeSpan.TotalHours > 0)
-                {
-                    field.Append(timeSpan.Hours);
-                    field.Append(' ');
-
-                    field.Append(timeSpan.Hours == 1
-                                     ? LocalizationGroup.GetText("Hour", "Hour")
-                                     : LocalizationGroup.GetText("Hours", "Hours"));
-                    field.Append(' ');
-                }
-
-                field.Append(timeSpan.Minutes);
-                field.Append(' ');
-
-                field.Append(timeSpan.Minutes == 1
-                                 ? LocalizationGroup.GetText("Minute", "Minute")
-                                 : LocalizationGroup.GetText("Minutes", "Minutes"));
-                field.Append(' ');
-
-                field.Append(timeSpan.Seconds);
-                field.Append(' ');
-
-                field.Append(timeSpan.Seconds == 1
-                                 ? LocalizationGroup.GetText("Second", "Second")
-                                 : LocalizationGroup.GetText("Seconds", "Seconds"));
-                field.Append(' ');
-
-                field.Append('\n');
-            }
+            AppendTimeSpan(field, data.When.ToLocalTime() - now);
 
             field.Append("> ");
             field.Append(LocalizationGroup.GetText("Confirmed", "Confirmed"));
@@ -126,25 +79,7 @@ public class GuildWarsUpdateService : LocatedServiceBase
                              ? DiscordEmoteService.GetCheckEmote(commandContext.Client)
                              : DiscordEmoteService.GetCrossEmote(commandContext.Client));
 
-            if (data.Urls?.Count > 0)
-            {
-                var counter = 0;
-
-                field.Append("\u200b (");
-
-                if (data.Urls.Count == 1)
-                {
-                    field.Append(Format.Url(LocalizationGroup.GetText("Source", "Source"), data.Urls.First()));
-                }
-                else
-                {
-                    field.Append(LocalizationGroup.GetText("Sources", "Sources"));
-                    field.Append(": ");
-                    field.Append(string.Join(',', data.Urls.Select(obj => Format.Url((++counter).ToString(), obj))));
-                }
-
-                field.Append(')');
-            }
+            AppendSources(field, data.Urls);
 
             field.Append(Environment.NewLine);
             field.Append('​');
@@ -159,6 +94,93 @@ public class GuildWarsUpdateService : LocatedServiceBase
 
         await commandContext.ReplyAsync(embed: builder.Build())
                             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Appends the remaining time until the update
+    /// </summary>
+    /// <param name="field">Content of the field</param>
+    /// <param name="timeSpan">Remaining time</param>
+    private void AppendTimeSpan(StringBuilder field, TimeSpan timeSpan)
+    {
+        if (timeSpan <= TimeSpan.Zero)
+        {
+            return;
+        }
+
+        field.Append("> ");
+        field.Append(LocalizationGroup.GetText("Timespan", "Timespan"));
+        field.Append(": ");
+
+        if (timeSpan.Days > 0)
+        {
+            field.Append(timeSpan.Days);
+            field.Append(' ');
+
+            field.Append(timeSpan.Days == 1
+                             ? LocalizationGroup.GetText("Day", "Day")
+                             : LocalizationGroup.GetText("Days", "Days"));
+            field.Append(' ');
+        }
+
+        if (timeSpan.TotalHours > 0)
+        {
+            field.Append(timeSpan.Hours);
+            field.Append(' ');
+
+            field.Append(timeSpan.Hours == 1
+                             ? LocalizationGroup.GetText("Hour", "Hour")
+                             : LocalizationGroup.GetText("Hours", "Hours"));
+            field.Append(' ');
+        }
+
+        field.Append(timeSpan.Minutes);
+        field.Append(' ');
+
+        field.Append(timeSpan.Minutes == 1
+                         ? LocalizationGroup.GetText("Minute", "Minute")
+                         : LocalizationGroup.GetText("Minutes", "Minutes"));
+        field.Append(' ');
+
+        field.Append(timeSpan.Seconds);
+        field.Append(' ');
+
+        field.Append(timeSpan.Seconds == 1
+                         ? LocalizationGroup.GetText("Second", "Second")
+                         : LocalizationGroup.GetText("Seconds", "Seconds"));
+        field.Append(' ');
+
+        field.Append('\n');
+    }
+
+    /// <summary>
+    /// Appends the links to the sources
+    /// </summary>
+    /// <param name="field">Content of the field</param>
+    /// <param name="urls">URLs of the sources</param>
+    private void AppendSources(StringBuilder field, List<string> urls)
+    {
+        if ((urls?.Count > 0) == false)
+        {
+            return;
+        }
+
+        var counter = 0;
+
+        field.Append("\u200b (");
+
+        if (urls.Count == 1)
+        {
+            field.Append(Format.Url(LocalizationGroup.GetText("Source", "Source"), urls.First()));
+        }
+        else
+        {
+            field.Append(LocalizationGroup.GetText("Sources", "Sources"));
+            field.Append(": ");
+            field.Append(string.Join(',', urls.Select(obj => Format.Url((++counter).ToString(), obj))));
+        }
+
+        field.Append(')');
     }
 
     #endregion // Methods

@@ -1,12 +1,7 @@
-using Scruffy.Data.Entity;
-using Scruffy.Data.Entity.Repositories.GuildWars2.GameData;
 using Scruffy.Data.Enumerations.General;
 using Scruffy.Data.Json.GuildWars2.Items;
-using Scruffy.Data.Json.GuildWars2.TradingPost;
-using Scruffy.Data.Services.Guild;
 using Scruffy.Services.Core;
 using Scruffy.Services.Guild.Jobs;
-using Scruffy.Services.WebApi;
 
 namespace Scruffy.Services.Guild;
 
@@ -18,44 +13,9 @@ public class GuildDonationItemValueCalculator
     #region Fields
 
     /// <summary>
-    /// Repository factory
+    /// Item data
     /// </summary>
-    private readonly RepositoryFactory _dbFactory;
-
-    /// <summary>
-    /// Guild Wars 2 API connector
-    /// </summary>
-    private readonly GuildWars2ApiConnector _connector;
-
-    /// <summary>
-    /// Custom values
-    /// </summary>
-    private readonly List<CustomValueData> _customValues;
-
-    /// <summary>
-    /// Items by id
-    /// </summary>
-    private readonly Dictionary<int, Item> _items;
-
-    /// <summary>
-    /// Trading post prices by item id
-    /// </summary>
-    private readonly Dictionary<int, TradingPostItemPrice> _tradingPostValues;
-
-    /// <summary>
-    /// Recipes by output item id
-    /// </summary>
-    private readonly Dictionary<int, ItemRecipe> _recipes;
-
-    /// <summary>
-    /// Item ids by guild upgrade id
-    /// </summary>
-    private readonly Dictionary<int, int?> _conversions = [];
-
-    /// <summary>
-    /// Already calculated values by item id
-    /// </summary>
-    private readonly Dictionary<int, (long Value, bool IsDonationThresholdRelevant)?> _calculatedValues = [];
+    private readonly IGuildWars2ItemDataSource _itemData;
 
     #endregion // Fields
 
@@ -64,25 +24,10 @@ public class GuildDonationItemValueCalculator
     /// <summary>
     /// Constructor
     /// </summary>
-    /// <param name="dbFactory">Repository factory</param>
-    /// <param name="connector">Guild Wars 2 API connector</param>
-    /// <param name="customValues">Custom values</param>
-    /// <param name="items">Items by id</param>
-    /// <param name="tradingPostValues">Trading post prices by item id</param>
-    /// <param name="recipes">Recipes by output item id</param>
-    public GuildDonationItemValueCalculator(RepositoryFactory dbFactory,
-                                            GuildWars2ApiConnector connector,
-                                            List<CustomValueData> customValues,
-                                            Dictionary<int, Item> items,
-                                            Dictionary<int, TradingPostItemPrice> tradingPostValues,
-                                            Dictionary<int, ItemRecipe> recipes)
+    /// <param name="itemData">Item data</param>
+    public GuildDonationItemValueCalculator(IGuildWars2ItemDataSource itemData)
     {
-        _dbFactory = dbFactory;
-        _connector = connector;
-        _customValues = customValues;
-        _items = items;
-        _tradingPostValues = tradingPostValues;
-        _recipes = recipes;
+        _itemData = itemData;
     }
 
     #endregion // Constructor
@@ -90,179 +35,120 @@ public class GuildDonationItemValueCalculator
     #region Methods
 
     /// <summary>
-    /// Get the value of an item
+    /// Calculate the value of an item
     /// </summary>
-    /// <param name="itemId">Id of the item</param>
-    /// <returns>Value or <see langword="null"/> if it cannot be determined</returns>
+    /// <param name="itemId">Item ID</param>
+    /// <returns>Value and whether it is relevant for the donation threshold, or <see langword="null"/> if the value is unknown</returns>
     public async Task<(long Value, bool IsDonationThresholdRelevant)?> GetValue(int itemId)
     {
-        if (_calculatedValues.TryGetValue(itemId, out var calculatedValue) == false)
+        var customValue = await _itemData.GetCustomValue(itemId).ConfigureAwait(false);
+
+        if (customValue != null)
         {
-            var customValue = _customValues.FirstOrDefault(obj => obj.ItemId == itemId);
-
-            if (customValue != null)
-            {
-                calculatedValue = _calculatedValues[itemId] = (customValue.Value, customValue.IsCustomValueThresholdActivated);
-            }
-            else
-            {
-                var item = await GetItem(itemId).ConfigureAwait(false);
-
-                if (item != null)
-                {
-                    calculatedValue = await GetTradingValue(itemId, item).ConfigureAwait(false)
-                                          ?? await GetRecipeValue(itemId).ConfigureAwait(false);
-                }
-                else
-                {
-                    LoggingService.AddServiceLogEntry(LogEntryLevel.Error,
-                                                      nameof(GuildDonationCalculationJob),
-                                                      "Unknown item",
-                                                      itemId.ToString());
-                }
-            }
+            return (customValue.Value, customValue.IsCustomValueThresholdActivated);
         }
 
-        return calculatedValue;
+        var item = await _itemData.GetItem(itemId).ConfigureAwait(false);
+
+        if (item == null)
+        {
+            LogError("Unknown item", itemId);
+
+            return null;
+        }
+
+        var value = await GuildWars2ItemMarketValue.GetValue(_itemData, item, itemId).ConfigureAwait(false)
+                        ?? await GetRecipeValue(itemId).ConfigureAwait(false);
+
+        return value == null
+                   ? null
+                   : (value.Value, false);
     }
 
     /// <summary>
-    /// Get the item
+    /// Write an error to the log
     /// </summary>
-    /// <param name="itemId">Id of the item</param>
-    /// <returns>Item or <see langword="null"/> if it is unknown</returns>
-    private async Task<Item> GetItem(int itemId)
+    /// <param name="message">Message</param>
+    /// <param name="itemId">ID of the affected item</param>
+    private static void LogError(string message, int itemId)
     {
-        if (_items.TryGetValue(itemId, out var item) == false)
-        {
-            item = await _connector.GetItem(itemId)
-                                   .ConfigureAwait(false);
-
-            if (item == null)
-            {
-                var itemEntity = _dbFactory.GetRepository<GuildWarsItemRepository>()
-                                           .GetQuery()
-                                           .FirstOrDefault(obj => obj.ItemId == itemId);
-
-                if (itemEntity != null)
-                {
-                    item = new Item
-                           {
-                               Id = itemId,
-                               VendorValue = itemEntity.VendorValue
-                           };
-                }
-            }
-
-            _items[itemId] = item;
-        }
-
-        return item;
+        LoggingService.AddServiceLogEntry(LogEntryLevel.Error,
+                                          nameof(GuildDonationCalculationJob),
+                                          message,
+                                          itemId.ToString());
     }
 
     /// <summary>
-    /// Get the value of an item from the trading post or the vendor
+    /// Calculate the value of an item by the ingredients of its recipe
     /// </summary>
-    /// <param name="itemId">Id of the item</param>
-    /// <param name="item">Item</param>
-    /// <returns>Value or <see langword="null"/> if the item cannot be sold</returns>
-    private async Task<(long Value, bool IsDonationThresholdRelevant)?> GetTradingValue(int itemId, Item item)
+    /// <param name="itemId">Item ID</param>
+    /// <returns>Value or <see langword="null"/> if it is unknown</returns>
+    private async Task<long?> GetRecipeValue(int itemId)
     {
-        if (item.Flags?.Any(obj => obj is "SoulbindOnAcquire" or "AccountBound") != true)
+        var recipe = await _itemData.GetRecipe(itemId).ConfigureAwait(false);
+
+        if (recipe == null)
         {
-            if (_tradingPostValues.TryGetValue(itemId, out var tradingPostValue) == false)
-            {
-                var prices = await _connector.GetTradingPostPrices([itemId])
-                                             .ConfigureAwait(false);
+            LogError("Item value calculation failed", itemId);
 
-                tradingPostValue = _tradingPostValues[itemId] = prices.FirstOrDefault();
-            }
-
-            if (tradingPostValue?.TradingPostSellValue.UnitPrice > 0)
-            {
-                return (tradingPostValue.TradingPostSellValue.UnitPrice, false);
-            }
-            else if (item.VendorValue > 0)
-            {
-                return (item.VendorValue.Value, false);
-            }
+            return null;
         }
 
-        return null;
+        var ingredientsValue = await GetIngredientsValue(recipe.Ingredients).ConfigureAwait(false);
+        var guildIngredientsValue = await GetGuildIngredientsValue(recipe.GuildIngredients).ConfigureAwait(false);
+
+        return (ingredientsValue + guildIngredientsValue) / recipe.OutputItemCount;
     }
 
     /// <summary>
-    /// Get the value of an item from the ingredients of its recipe
+    /// Calculate the total value of items
     /// </summary>
-    /// <param name="itemId">Id of the item</param>
-    /// <returns>Value or <see langword="null"/> if it cannot be determined</returns>
-    private async Task<(long Value, bool IsDonationThresholdRelevant)?> GetRecipeValue(int itemId)
+    /// <param name="ingredients">Items</param>
+    /// <returns>Value or <see langword="null"/> if the value of an item is unknown</returns>
+    private async Task<long?> GetIngredientsValue(List<ItemIngredient> ingredients)
     {
-        if (_recipes.TryGetValue(itemId, out var recipe) == false)
+        long? totalValue = 0;
+
+        foreach (var ingredient in ingredients ?? [])
         {
-            recipe = await _connector.GetRecipe(itemId)
-                                     .ConfigureAwait(false);
+            var value = await GetValue(ingredient.ItemId).ConfigureAwait(false);
 
-            _recipes[itemId] = recipe;
-        }
-
-        if (recipe != null)
-        {
-            long? value = 0;
-
-            if (recipe.Ingredients?.Count > 0)
+            if (value == null)
             {
-                foreach (var ingredient in recipe.Ingredients)
-                {
-                    value += (await GetValue(ingredient.ItemId).ConfigureAwait(false))?.Value * ingredient.Count;
-
-                    if (value == null)
-                    {
-                        break;
-                    }
-                }
+                return null;
             }
 
-            if (recipe.GuildIngredients?.Count > 0)
-            {
-                foreach (var ingredient in recipe.GuildIngredients)
-                {
-                    if (_conversions.TryGetValue(ingredient.UpgradeId, out var upgradeItemId) == false)
-                    {
-                        upgradeItemId = _conversions[ingredient.UpgradeId] = _dbFactory.GetRepository<GuildWarsItemGuildUpgradeConversionRepository>()
-                                                                                       .GetQuery()
-                                                                                       .Where(obj => obj.UpgradeId == ingredient.UpgradeId)
-                                                                                       .Select(obj => (int?)obj.ItemId)
-                                                                                       .FirstOrDefault();
-                    }
-
-                    if (upgradeItemId != null)
-                    {
-                        value += (await GetValue(upgradeItemId.Value).ConfigureAwait(false))?.Value * ingredient.Count;
-                    }
-                    else
-                    {
-                        value = null;
-
-                        break;
-                    }
-                }
-            }
-
-            if (value != null)
-            {
-                return (value.Value / recipe.OutputItemCount, false);
-            }
+            totalValue += value.Value.Value * ingredient.Count;
         }
-        else
+
+        return totalValue;
+    }
+
+    /// <summary>
+    /// Calculate the total value of guild upgrades
+    /// </summary>
+    /// <param name="ingredients">Guild upgrades</param>
+    /// <returns>Value or <see langword="null"/> if the value of a guild upgrade is unknown</returns>
+    private async Task<long?> GetGuildIngredientsValue(List<GuildIngredient> ingredients)
+    {
+        long? totalValue = 0;
+
+        foreach (var ingredient in ingredients ?? [])
         {
-            LoggingService.AddServiceLogEntry(LogEntryLevel.Error,
-                                              nameof(GuildDonationCalculationJob),
-                                              "Item value calculation failed",
-                                              itemId.ToString());
+            var itemId = _itemData.GetUpgradeItemId(ingredient.UpgradeId);
+
+            if (itemId == null)
+            {
+                return null;
+            }
+
+            // An unknown value doesn't end the loop: the remaining items are still evaluated and logged if they are unknown
+            var value = await GetValue(itemId.Value).ConfigureAwait(false);
+
+            totalValue += value?.Value * ingredient.Count;
         }
 
-        return null;
+        return totalValue;
     }
 
     #endregion // Methods

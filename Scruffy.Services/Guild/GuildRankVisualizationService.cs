@@ -33,6 +33,15 @@ public class GuildRankVisualizationService : LocatedServiceBase
     #region Fields
 
     /// <summary>
+    /// Number of users per page of an overview
+    /// </summary>
+#if DEBUG
+    private const int OverviewPageSize = 1;
+#else
+    private const int OverviewPageSize = 20;
+#endif
+
+    /// <summary>
     /// Lock (Accessing <see cref="_overviews"/>)
     /// </summary>
     private static readonly LockFactory _overviewsLock = new();
@@ -594,6 +603,53 @@ public class GuildRankVisualizationService : LocatedServiceBase
     #region Private methods
 
     /// <summary>
+    /// Remove cached overviews
+    /// </summary>
+    /// <param name="discordServerId">Discord server id</param>
+    /// <param name="pointType">Point type or <see langword="null"/> to remove all overviews of the server</param>
+    private static void RemoveCachedOverviews(ulong discordServerId, GuildRankPointType? pointType)
+    {
+        if (pointType != null)
+        {
+            _overviews.Remove((discordServerId, pointType.Value));
+
+            return;
+        }
+
+        foreach (var key in _overviews.Keys.Where(obj => obj.DiscordServerId == discordServerId).ToList())
+        {
+            _overviews.Remove(key);
+        }
+    }
+
+    /// <summary>
+    /// Split the users into pages. There is always at least one page.
+    /// </summary>
+    /// <param name="users">Users</param>
+    /// <returns>Pages</returns>
+    private static List<List<OverviewUserPointsData>> CreatePages(List<OverviewUserPointsData> users)
+    {
+        var page = new List<OverviewUserPointsData>();
+        var pages = new List<List<OverviewUserPointsData>>
+                    {
+                        page
+                    };
+
+        foreach (var user in users)
+        {
+            if (page.Count == OverviewPageSize)
+            {
+                page = [];
+                pages.Add(page);
+            }
+
+            page.Add(user);
+        }
+
+        return pages;
+    }
+
+    /// <summary>
     /// Determinate overview data
     /// </summary>
     /// <param name="discordServerId">Discord server id</param>
@@ -602,8 +658,6 @@ public class GuildRankVisualizationService : LocatedServiceBase
     /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
     private async Task<GuildRankingOverviewData> GetOverviewData(ulong discordServerId, GuildRankPointType? pointType, bool isForceRefresh)
     {
-        GuildRankingOverviewData data = null;
-
         var scopeLock = await _overviewsLock.CreateLockAsync()
                                             .ConfigureAwait(false);
 
@@ -611,164 +665,162 @@ public class GuildRankVisualizationService : LocatedServiceBase
         {
             if (isForceRefresh)
             {
-                if (pointType == null)
-                {
-                    foreach (var overview in _overviews.Where(obj => obj.Key.DiscordServerId == discordServerId).ToList())
-                    {
-                        _overviews.Remove(overview.Key);
-                    }
-                }
-                else
-                {
-                    _overviews.Remove((discordServerId, pointType.Value));
-                }
+                RemoveCachedOverviews(discordServerId, pointType);
             }
 
-            if (_overviews.TryGetValue((discordServerId, pointType), out data) == false)
+            if (_overviews.TryGetValue((discordServerId, pointType), out var data) == false)
             {
                 data = new GuildRankingOverviewData();
 
-                var limit = DateTime.Today.AddDays(-63);
-                var today = DateTime.Today;
+                var users = await GetOverviewUsers(discordServerId, pointType).ConfigureAwait(false);
 
-                var guildMemberSubQuery = _dbFactory.GetRepository<GuildWarsGuildHistoricMemberRepository>()
-                                                    .GetQuery()
-                                                    .Select(obj => obj);
+                await SetDiscordData(discordServerId, users).ConfigureAwait(false);
 
-                var guildMemberQuery = _dbFactory.GetRepository<GuildWarsGuildHistoricMemberRepository>()
-                                                 .GetQuery()
-                                                 .Where(obj => guildMemberSubQuery.Any(obj2 => obj2.GuildId == obj.GuildId
-                                                                                               && obj2.Date > obj.Date) == false);
-                var accountsQuery = _dbFactory.GetRepository<GuildWarsAccountRepository>()
-                                              .GetQuery()
-                                              .Select(obj => obj);
-
-                var discordUsersQuery = _dbFactory.GetRepository<DiscordAccountRepository>()
-                                                  .GetQuery()
-                                                  .Select(obj => obj);
-
-                var rankAssignments = _dbFactory.GetRepository<GuildRankAssignmentRepository>()
-                                                .GetQuery()
-                                                .Select(obj => obj);
-
-                var userConfiguration = _dbFactory.GetRepository<GuildUserConfigurationRepository>()
-                                                  .GetQuery()
-                                                  .Select(obj => obj);
-
-                var users = await _dbFactory.GetRepository<GuildRankCurrentPointsRepository>()
-                                            .GetQuery()
-                                            .Where(obj => obj.Date >= limit
-                                                          && obj.Date < today
-                                                          && (pointType == null || obj.Type == pointType)
-                                                          && obj.Guild.DiscordServerId == discordServerId
-                                                          && accountsQuery.Any(obj2 => obj2.UserId == obj.UserId
-                                                                                       && guildMemberQuery.Any(obj3 => obj3.Name == obj2.Name
-                                                                                                                       && obj3.GuildId == obj.GuildId))
-                                                          && userConfiguration.Any(obj2 => obj2.UserId == obj.UserId
-                                                                                           && obj2.GuildId == obj.GuildId
-                                                                                           && obj2.IsInactive) == false)
-                                            .GroupBy(obj => obj.UserId)
-                                            .Select(obj => new OverviewUserPointsData
-                                                           {
-                                                               UserId = obj.Key,
-                                                               Points = obj.Sum(obj2 => obj2.Points),
-                                                               DiscordUserId = discordUsersQuery.Where(obj2 => obj2.UserId == obj.Key)
-                                                                                                .Select(obj2 => (ulong?)obj2.Id)
-                                                                                                .FirstOrDefault(),
-                                                               DiscordRoleId = rankAssignments.Where(obj2 => obj2.UserId == obj.Key)
-                                                                                              .Select(obj2 => (ulong?)obj2.Rank.DiscordRoleId)
-                                                                                              .FirstOrDefault()
-                                                           })
-                                            .OrderByDescending(obj => obj.Points)
-                                            .ToListAsync()
-                                            .ConfigureAwait(false);
-
-                if (pointType is GuildRankPointType.Representation
-                              or GuildRankPointType.AchievementPoints
-                              or GuildRankPointType.Membership
-                              or GuildRankPointType.DiscordVoiceActivity
-                              or GuildRankPointType.DiscordMessageActivity
-                              or GuildRankPointType.Events
-                              or GuildRankPointType.Development)
-                {
-                    users = users.Where(obj => obj.Points > 0)
-                                 .ToList();
-                }
-
-                var guild = _discordClient.GetGuild(discordServerId);
-
-                if (guild != null)
-                {
-                    foreach (var user in users)
-                    {
-                        if (user.DiscordUserId != null)
-                        {
-                            var userName = "Invalid user";
-
-                            try
-                            {
-                                var member = guild.GetUser(user.DiscordUserId.Value);
-
-                                if (member != null)
-                                {
-                                    userName = $"{member.TryGetDisplayName()}";
-                                }
-                                else
-                                {
-                                    var discordUser = await _discordClient.GetUserAsync(user.DiscordUserId.Value)
-                                                                          .ConfigureAwait(false);
-
-                                    if (discordUser != null)
-                                    {
-                                        userName = discordUser.Username;
-                                    }
-                                }
-                            }
-                            catch
-                            {
-                            }
-
-                            user.UserName = $"{userName} [{user.Points:0.00}]";
-                        }
-
-                        if (user.DiscordRoleId != null)
-                        {
-                            var role = guild.GetRole(user.DiscordRoleId.Value);
-
-                            if (role != null)
-                            {
-                                user.UserColor = role.Colors.PrimaryColor.ToString();
-                            }
-                        }
-                    }
-                }
-
-                var page = new List<OverviewUserPointsData>();
-
-                data.Pages = [page];
-
-                foreach (var user in users)
-                {
-#if DEBUG
-                    if (page.Count == 1)
-#else
-                    if (page.Count == 20)
-#endif
-                    {
-                        page = [];
-                        data.Pages.Add(page);
-                    }
-
-                    page.Add(user);
-                }
-
+                data.Pages = CreatePages(users);
                 data.UserCount = users.Count;
 
                 _overviews[(discordServerId, pointType)] = data;
             }
+
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// Get the points of all users of an overview
+    /// </summary>
+    /// <param name="discordServerId">Discord server id</param>
+    /// <param name="pointType">Point type</param>
+    /// <returns>Users in descending order of their points</returns>
+    private async Task<List<OverviewUserPointsData>> GetOverviewUsers(ulong discordServerId, GuildRankPointType? pointType)
+    {
+        var limit = DateTime.Today.AddDays(-63);
+        var today = DateTime.Today;
+
+        var guildMemberQuery = GetLatestGuildMembers();
+        var accountsQuery = _dbFactory.GetRepository<GuildWarsAccountRepository>()
+                                      .GetQuery()
+                                      .Select(obj => obj);
+
+        var discordUsersQuery = _dbFactory.GetRepository<DiscordAccountRepository>()
+                                          .GetQuery()
+                                          .Select(obj => obj);
+
+        var rankAssignments = _dbFactory.GetRepository<GuildRankAssignmentRepository>()
+                                        .GetQuery()
+                                        .Select(obj => obj);
+
+        var userConfiguration = _dbFactory.GetRepository<GuildUserConfigurationRepository>()
+                                          .GetQuery()
+                                          .Select(obj => obj);
+
+        var users = await _dbFactory.GetRepository<GuildRankCurrentPointsRepository>()
+                                    .GetQuery()
+                                    .Where(obj => obj.Date >= limit
+                                                  && obj.Date < today
+                                                  && (pointType == null || obj.Type == pointType)
+                                                  && obj.Guild.DiscordServerId == discordServerId
+                                                  && accountsQuery.Any(obj2 => obj2.UserId == obj.UserId
+                                                                               && guildMemberQuery.Any(obj3 => obj3.Name == obj2.Name
+                                                                                                               && obj3.GuildId == obj.GuildId))
+                                                  && userConfiguration.Any(obj2 => obj2.UserId == obj.UserId
+                                                                                   && obj2.GuildId == obj.GuildId
+                                                                                   && obj2.IsInactive) == false)
+                                    .GroupBy(obj => obj.UserId)
+                                    .Select(obj => new OverviewUserPointsData
+                                                   {
+                                                       UserId = obj.Key,
+                                                       Points = obj.Sum(obj2 => obj2.Points),
+                                                       DiscordUserId = discordUsersQuery.Where(obj2 => obj2.UserId == obj.Key)
+                                                                                        .Select(obj2 => (ulong?)obj2.Id)
+                                                                                        .FirstOrDefault(),
+                                                       DiscordRoleId = rankAssignments.Where(obj2 => obj2.UserId == obj.Key)
+                                                                                      .Select(obj2 => (ulong?)obj2.Rank.DiscordRoleId)
+                                                                                      .FirstOrDefault()
+                                                   })
+                                    .OrderByDescending(obj => obj.Points)
+                                    .ToListAsync()
+                                    .ConfigureAwait(false);
+
+        if (pointType is GuildRankPointType.Representation
+                      or GuildRankPointType.AchievementPoints
+                      or GuildRankPointType.Membership
+                      or GuildRankPointType.DiscordVoiceActivity
+                      or GuildRankPointType.DiscordMessageActivity
+                      or GuildRankPointType.Events
+                      or GuildRankPointType.Development)
+        {
+            users = users.Where(obj => obj.Points > 0)
+                         .ToList();
         }
 
-        return data;
+        return users;
+    }
+
+    /// <summary>
+    /// Set the names and colors of the users
+    /// </summary>
+    /// <param name="discordServerId">Discord server id</param>
+    /// <param name="users">Users</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task SetDiscordData(ulong discordServerId, List<OverviewUserPointsData> users)
+    {
+        var guild = _discordClient.GetGuild(discordServerId);
+
+        if (guild == null)
+        {
+            return;
+        }
+
+        foreach (var user in users)
+        {
+            if (user.DiscordUserId != null)
+            {
+                var userName = await GetUserName(guild, user.DiscordUserId.Value).ConfigureAwait(false);
+
+                user.UserName = $"{userName} [{user.Points:0.00}]";
+            }
+
+            if (user.DiscordRoleId != null)
+            {
+                var role = guild.GetRole(user.DiscordRoleId.Value);
+
+                if (role != null)
+                {
+                    user.UserColor = role.Colors.PrimaryColor.ToString();
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Get the name of a user
+    /// </summary>
+    /// <param name="guild">Server</param>
+    /// <param name="discordUserId">Discord id of the user</param>
+    /// <returns>Display name of a member, otherwise the user name</returns>
+    private async Task<string> GetUserName(SocketGuild guild, ulong discordUserId)
+    {
+        const string invalidUserName = "Invalid user";
+
+        try
+        {
+            var member = guild.GetUser(discordUserId);
+
+            if (member != null)
+            {
+                return member.TryGetDisplayName();
+            }
+
+            var discordUser = await _discordClient.GetUserAsync(discordUserId)
+                                                  .ConfigureAwait(false);
+
+            return discordUser == null ? invalidUserName : discordUser.Username;
+        }
+        catch
+        {
+            return invalidUserName;
+        }
     }
 
     /// <summary>

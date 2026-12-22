@@ -255,28 +255,41 @@ public sealed class VoiceCollectorService : SingletonLocatedServiceBase, IDispos
     }
 
     /// <summary>
-    /// Recover incomplete sessions left over from a previous unclean shutdown
+    /// Get all users who are currently in a voice channel, excluding bots
     /// </summary>
-    private void RecoverIncompleteSessions()
+    /// <returns>Active voice users or an empty set if the client is not connected</returns>
+    private HashSet<(ulong ServerId, ulong ChannelId, ulong AccountId)> GetActiveVoiceUsers()
     {
         var activeVoiceUsers = new HashSet<(ulong ServerId, ulong ChannelId, ulong AccountId)>();
 
-        if (_client.ConnectionState == ConnectionState.Connected)
+        if (_client.ConnectionState != ConnectionState.Connected)
         {
-            foreach (var guild in _client.Guilds)
+            return activeVoiceUsers;
+        }
+
+        foreach (var guild in _client.Guilds)
+        {
+            foreach (var voiceChannel in guild.VoiceChannels)
             {
-                foreach (var voiceChannel in guild.VoiceChannels)
+                foreach (var user in voiceChannel.ConnectedUsers)
                 {
-                    foreach (var user in voiceChannel.ConnectedUsers)
+                    if (user.IsBot == false)
                     {
-                        if (user.IsBot == false)
-                        {
-                            activeVoiceUsers.Add((guild.Id, voiceChannel.Id, user.Id));
-                        }
+                        activeVoiceUsers.Add((guild.Id, voiceChannel.Id, user.Id));
                     }
                 }
             }
         }
+
+        return activeVoiceUsers;
+    }
+
+    /// <summary>
+    /// Recover incomplete sessions left over from a previous unclean shutdown
+    /// </summary>
+    private void RecoverIncompleteSessions()
+    {
+        var activeVoiceUsers = GetActiveVoiceUsers();
 
         var now = DateTime.Now;
 

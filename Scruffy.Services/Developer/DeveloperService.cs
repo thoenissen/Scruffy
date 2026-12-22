@@ -73,19 +73,8 @@ public class DeveloperService : LocatedServiceBase
 
                     foreach (var commit in currentCommits)
                     {
-                        var author = commit.Author?.Login ?? commit.GitCommit.Author.Name;
-
-                        if (author == "web-flow")
-                        {
-                            author = "thoenissen";
-                        }
-
-                        var committer = commit.Committer?.Login ?? commit.GitCommit.Committer.Name;
-
-                        if (committer == "web-flow")
-                        {
-                            committer = "thoenissen";
-                        }
+                        var author = ReplaceWebFlow(commit.Author?.Login ?? commit.GitCommit.Author.Name);
+                        var committer = ReplaceWebFlow(commit.Committer?.Login ?? commit.GitCommit.Committer.Name);
 
                         commits[commit.Sha] = (commit.Sha, author, committer, commit.GitCommit.Committer.Date.ToLocalTime());
                     }
@@ -109,6 +98,18 @@ public class DeveloperService : LocatedServiceBase
         {
             LoggingService.AddServiceLogEntry(LogEntryLevel.Error, nameof(DeveloperService), "GitHub api call failed", null, ex);
         }
+    }
+
+    /// <summary>
+    /// Replaces the user GitHub uses for changes made in the web interface with the maintainer
+    /// </summary>
+    /// <param name="userName">User name</param>
+    /// <returns>User name to be stored</returns>
+    private static string ReplaceWebFlow(string userName)
+    {
+        return userName == "web-flow"
+                   ? "thoenissen"
+                   : userName;
     }
 
     #endregion // Methods

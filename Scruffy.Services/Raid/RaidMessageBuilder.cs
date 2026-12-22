@@ -2,7 +2,6 @@
 
 using Scruffy.Data.Entity;
 using Scruffy.Data.Entity.Repositories.Raid;
-using Scruffy.Data.Entity.Tables.Raid;
 using Scruffy.Data.Services.Raid;
 using Scruffy.Services.Core;
 using Scruffy.Services.Core.Localization;
@@ -64,47 +63,42 @@ public class RaidMessageBuilder : LocatedServiceBase
         {
             var appointment = GetAppointment(dbFactory, configurationId);
 
-            if (appointment != null)
+            if (appointment == null)
             {
-                var builder = new EmbedBuilder();
-
-                var channel = await _client.GetChannelAsync(appointment.ChannelId)
-                                           .ConfigureAwait(false);
-
-                if (channel is IMessageChannel messageChannel)
-                {
-                    var message = await messageChannel.GetMessageAsync(appointment.MessageId)
-                                                      .ConfigureAwait(false);
-
-                    if (message is IUserMessage userMessage)
-                    {
-                        await AddExperienceLevelFields(builder, appointment).ConfigureAwait(false);
-                        await AddSubstitutesBenchFields(builder, appointment).ConfigureAwait(false);
-
-                        builder.WithTitle($"{appointment.Title} - {appointment.TimeStamp.ToString("g", LocalizationGroup.CultureInfo)}");
-                        builder.WithDescription(appointment.Description);
-                        builder.WithThumbnailUrl(appointment.Thumbnail);
-                        builder.WithColor(Color.Green);
-                        builder.WithFooter("Scruffy", "https://cdn.discordapp.com/app-icons/838381119585648650/823930922cbe1e5a9fa8552ed4b2a392.png?size=64");
-                        builder.WithTimestamp(DateTime.Now);
-
-                        var componentsBuilder = BuildComponents(configurationId, appointment);
-
-                        await userMessage.ModifyAsync(obj =>
-                                                      {
-                                                          obj.Content = "\u200b";
-                                                          obj.Embed = builder.Build();
-                                                          obj.Components = componentsBuilder.Build();
-                                                      })
-                                         .ConfigureAwait(false);
-                    }
-                }
+                return;
             }
+
+            var channel = await _client.GetChannelAsync(appointment.ChannelId)
+                                       .ConfigureAwait(false);
+
+            if (channel is not IMessageChannel messageChannel)
+            {
+                return;
+            }
+
+            var message = await messageChannel.GetMessageAsync(appointment.MessageId)
+                                              .ConfigureAwait(false);
+
+            if (message is not IUserMessage userMessage)
+            {
+                return;
+            }
+
+            var builder = await CreateEmbed(appointment).ConfigureAwait(false);
+            var componentsBuilder = BuildComponents(configurationId, appointment);
+
+            await userMessage.ModifyAsync(obj =>
+                                          {
+                                              obj.Content = "\u200b";
+                                              obj.Embed = builder.Build();
+                                              obj.Components = componentsBuilder.Build();
+                                          })
+                             .ConfigureAwait(false);
         }
     }
 
     /// <summary>
-    /// Get the data of the current appointment
+    /// Get the current appointment
     /// </summary>
     /// <param name="dbFactory">Repository factory</param>
     /// <param name="configurationId">Id of the configuration</param>
@@ -168,158 +162,113 @@ public class RaidMessageBuilder : LocatedServiceBase
     }
 
     /// <summary>
-    /// Add the registrations of each experience level
+    /// Create the embed
     /// </summary>
-    /// <param name="builder">Embed builder</param>
     /// <param name="appointment">Appointment</param>
-    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
-    private async Task AddExperienceLevelFields(EmbedBuilder builder, RaidAppointmentMessageData appointment)
+    /// <returns>Embed builder</returns>
+    private async Task<EmbedBuilder> CreateEmbed(RaidAppointmentMessageData appointment)
     {
-        var fieldBuilder = new StringBuilder();
+        var builder = new EmbedBuilder();
 
         foreach (var slot in appointment.ExperienceLevels
                                         .OrderBy(obj => obj.Rank))
         {
-            var fieldCounter = 1;
-
-            var registrations = appointment.Registrations
-                                           .Where(obj => obj.LineupExperienceLevelId == slot.Id)
-                                           .OrderByDescending(obj => obj.Points)
-                                           .ToList();
-
-            foreach (var registration in registrations)
-            {
-                var discordUser = await _client.GetUserAsync(registration.DiscordAccountId)
-                                               .ConfigureAwait(false);
-
-                var lineBuilder = new StringBuilder();
-
-                lineBuilder.Append(" > ");
-
-                AppendRoles(lineBuilder, registration.Roles);
-
-                lineBuilder.Append($" {discordUser.Mention}");
-
-                if (registration.LineupExperienceLevelId != registration.ExperienceLevelId
-                    && registration.ExperienceLevelDiscordEmote != null)
-                {
-                    lineBuilder.Append(' ');
-                    lineBuilder.Append(DiscordEmoteService.GetGuildEmote(_client, registration.ExperienceLevelDiscordEmote.Value));
-                }
-
-                lineBuilder.Append('\n');
-
-                if (lineBuilder.Length + fieldBuilder.Length > 1024)
-                {
-                    builder.AddField($"{DiscordEmoteService.GetGuildEmote(_client, slot.DiscordEmoji)} {slot.Description} ({registrations.Count}/{slot.Count * appointment.GroupCount}) #{fieldCounter}", fieldBuilder.ToString());
-                    fieldBuilder = new StringBuilder();
-                    fieldCounter++;
-                }
-
-                fieldBuilder.Append(lineBuilder);
-            }
-
-            fieldBuilder.Append('\u200B');
-
-            var fieldName = $"{DiscordEmoteService.GetGuildEmote(_client, slot.DiscordEmoji)} {slot.Description} ({registrations.Count}/{slot.Count * appointment.GroupCount})";
-
-            if (fieldCounter > 1)
-            {
-                fieldName = $"{fieldName} #{fieldCounter}";
-            }
-
-            builder.AddField(fieldName, fieldBuilder.ToString());
-
-            fieldBuilder.Clear();
+            await AddSlotFields(builder, appointment, slot).ConfigureAwait(false);
         }
+
+        await AddSubstitutesBenchFields(builder, appointment).ConfigureAwait(false);
+
+        builder.WithTitle($"{appointment.Title} - {appointment.TimeStamp.ToString("g", LocalizationGroup.CultureInfo)}");
+        builder.WithDescription(appointment.Description);
+        builder.WithThumbnailUrl(appointment.Thumbnail);
+        builder.WithColor(Color.Green);
+        builder.WithFooter("Scruffy", "https://cdn.discordapp.com/app-icons/838381119585648650/823930922cbe1e5a9fa8552ed4b2a392.png?size=64");
+        builder.WithTimestamp(DateTime.Now);
+
+        return builder;
     }
 
     /// <summary>
-    /// Add the substitutes bench
+    /// Add the users who are lined up for an experience level
+    /// </summary>
+    /// <param name="builder">Embed builder</param>
+    /// <param name="appointment">Appointment</param>
+    /// <param name="slot">Experience level</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task AddSlotFields(EmbedBuilder builder, RaidAppointmentMessageData appointment, RaidAppointmentMessageExperienceLevel slot)
+    {
+        var registrations = appointment.Registrations
+                                       .Where(obj => obj.LineupExperienceLevelId == slot.Id)
+                                       .OrderByDescending(obj => obj.Points)
+                                       .ToList();
+
+        var fieldWriter = new EmbedFieldWriter(builder, $"{DiscordEmoteService.GetGuildEmote(_client, slot.DiscordEmoji)} {slot.Description} ({registrations.Count}/{slot.Count * appointment.GroupCount})");
+
+        foreach (var registration in registrations)
+        {
+            var discordUser = await _client.GetUserAsync(registration.DiscordAccountId)
+                                           .ConfigureAwait(false);
+
+            var line = $" > {GetRoleEmotes(registration)} {discordUser.Mention}";
+
+            if (registration.LineupExperienceLevelId != registration.ExperienceLevelId
+                && registration.ExperienceLevelDiscordEmote != null)
+            {
+                line += $" {DiscordEmoteService.GetGuildEmote(_client, registration.ExperienceLevelDiscordEmote.Value)}";
+            }
+
+            fieldWriter.Append($"{line}\n");
+        }
+
+        fieldWriter.Complete();
+    }
+
+    /// <summary>
+    /// Add the users who are not lined up
     /// </summary>
     /// <param name="builder">Embed builder</param>
     /// <param name="appointment">Appointment</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
     private async Task AddSubstitutesBenchFields(EmbedBuilder builder, RaidAppointmentMessageData appointment)
     {
-        var fieldBuilder = new StringBuilder();
-        var fieldCounter = 1;
+        var fieldWriter = new EmbedFieldWriter(builder, LocalizationGroup.GetText("SubstitutesBench", "Substitutes bench"));
 
-        foreach (var entry in appointment.Registrations
-                                         .Where(obj => obj.LineupExperienceLevelId == null)
-                                         .OrderByDescending(obj => obj.RegistrationTimeStamp < appointment.Deadline ? obj.Points : 0D)
-                                         .ThenBy(obj => obj.RegistrationTimeStamp))
+        foreach (var registration in appointment.Registrations
+                                                .Where(obj => obj.LineupExperienceLevelId == null)
+                                                .OrderByDescending(obj => obj.RegistrationTimeStamp < appointment.Deadline ? obj.Points : 0D)
+                                                .ThenBy(obj => obj.RegistrationTimeStamp))
         {
-            var discordUser = await _client.GetUserAsync(entry.DiscordAccountId)
+            var discordUser = await _client.GetUserAsync(registration.DiscordAccountId)
                                            .ConfigureAwait(false);
 
-            var lineBuilder = new StringBuilder();
+            var experienceLevelEmote = registration.ExperienceLevelDiscordEmote != null
+                                           ? DiscordEmoteService.GetGuildEmote(_client, registration.ExperienceLevelDiscordEmote.Value)
+                                           : null;
 
-            lineBuilder.Append(" > ");
-
-            AppendRoles(lineBuilder, entry.Roles);
-
-            lineBuilder.AppendLine($" {discordUser.Mention} {(entry.ExperienceLevelDiscordEmote != null ? DiscordEmoteService.GetGuildEmote(_client, entry.ExperienceLevelDiscordEmote.Value) : null)}");
-
-            if (lineBuilder.Length + fieldBuilder.Length > 1024)
-            {
-                builder.AddField($"{LocalizationGroup.GetText("SubstitutesBench", "Substitutes bench")} #{fieldCounter}", fieldBuilder.ToString());
-                fieldBuilder = new StringBuilder();
-                fieldCounter++;
-            }
-
-            fieldBuilder.Append(lineBuilder);
+            fieldWriter.Append($" > {GetRoleEmotes(registration)} {discordUser.Mention} {experienceLevelEmote}{Environment.NewLine}");
         }
 
-        fieldBuilder.Append('\u200B');
-
-        var substitutesBenchFieldName = LocalizationGroup.GetText("SubstitutesBench", "Substitutes bench");
-
-        if (fieldCounter > 1)
-        {
-            substitutesBenchFieldName = $"{substitutesBenchFieldName} #{fieldCounter}";
-        }
-
-        builder.AddField(substitutesBenchFieldName, fieldBuilder.ToString());
+        fieldWriter.Complete();
     }
 
     /// <summary>
-    /// Append the emojis of the roles
+    /// Get the emotes of the roles of a user
     /// </summary>
-    /// <param name="lineBuilder">Line builder</param>
-    /// <param name="roles">Roles</param>
-    private void AppendRoles(StringBuilder lineBuilder, List<RaidRoleEntity> roles)
+    /// <param name="registration">Registration</param>
+    /// <returns>Emotes of the roles or a question mark if there are none</returns>
+    private string GetRoleEmotes(RaidAppointmentRegistrationData registration)
     {
-        if (roles?.Count > 0)
-        {
-            var first = true;
-
-            foreach (var role in roles)
-            {
-                if (first == false)
-                {
-                    lineBuilder.Append(", ");
-                }
-                else
-                {
-                    first = false;
-                }
-
-                lineBuilder.Append(_raidRolesService.GetDescriptionAsEmoji(role));
-            }
-        }
-        else
-        {
-            lineBuilder.Append(DiscordEmoteService.GetQuestionMarkEmote(_client));
-        }
+        return registration.Roles?.Count > 0
+                   ? string.Join(", ", registration.Roles.Select(obj => _raidRolesService.GetDescriptionAsEmoji(obj)))
+                   : DiscordEmoteService.GetQuestionMarkEmote(_client).ToString();
     }
 
     /// <summary>
-    /// Build the buttons and the role selection
+    /// Create the components
     /// </summary>
     /// <param name="configurationId">Id of the configuration</param>
     /// <param name="appointment">Appointment</param>
-    /// <returns>Components builder</returns>
+    /// <returns>Component builder</returns>
     private ComponentBuilder BuildComponents(long configurationId, RaidAppointmentMessageData appointment)
     {
         var componentsBuilder = new ComponentBuilder();

@@ -1,9 +1,5 @@
-using Microsoft.EntityFrameworkCore;
-
 using Scruffy.Data.Entity;
-using Scruffy.Data.Entity.Repositories.GuildWars2.GameData;
 using Scruffy.Data.Json.GuildWars2.Items;
-using Scruffy.Data.Json.GuildWars2.TradingPost;
 using Scruffy.Data.Services.Guild;
 using Scruffy.Services.Core;
 using Scruffy.Services.Core.Localization;
@@ -19,39 +15,14 @@ public sealed class GuildWars2ItemValueCalculator : LocatedServiceBase, IDisposa
     #region Fields
 
     /// <summary>
-    /// Repository factory
+    /// Item data
     /// </summary>
-    private readonly RepositoryFactory _dbFactory;
-
-    /// <summary>
-    /// Items
-    /// </summary>
-    private readonly Dictionary<int, Item> _items;
-
-    /// <summary>
-    /// Trading post values
-    /// </summary>
-    private readonly Dictionary<int, TradingPostItemPrice> _tradingsPostValues;
-
-    /// <summary>
-    /// Recipes
-    /// </summary>
-    private readonly Dictionary<int, ItemRecipe> _recipes;
-
-    /// <summary>
-    /// Conversion
-    /// </summary>
-    private readonly Dictionary<int, int?> _conversions;
+    private readonly IGuildWars2ItemDataSource _itemData;
 
     /// <summary>
     /// Connector
     /// </summary>
     private readonly GuildWars2ApiConnector _connector;
-
-    /// <summary>
-    /// Custom values
-    /// </summary>
-    private List<CustomValueData> _customValues;
 
     #endregion // Fields
 
@@ -65,12 +36,19 @@ public sealed class GuildWars2ItemValueCalculator : LocatedServiceBase, IDisposa
     public GuildWars2ItemValueCalculator(LocalizationService localizationService, RepositoryFactory dbFactory)
         : base(localizationService)
     {
-        _dbFactory = dbFactory;
-        _items = [];
-        _tradingsPostValues = [];
-        _recipes = [];
-        _conversions = [];
         _connector = new GuildWars2ApiConnector(null);
+        _itemData = new GuildWars2ItemDataSource(dbFactory, _connector);
+    }
+
+    /// <summary>
+    /// Constructor
+    /// </summary>
+    /// <param name="localizationService">Localization service</param>
+    /// <param name="itemData">Item data</param>
+    public GuildWars2ItemValueCalculator(LocalizationService localizationService, IGuildWars2ItemDataSource itemData)
+        : base(localizationService)
+    {
+        _itemData = itemData;
     }
 
     #endregion // Constructor
@@ -84,18 +62,6 @@ public sealed class GuildWars2ItemValueCalculator : LocatedServiceBase, IDisposa
     /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
     public async Task<List<ItemValue>> GetItemValues(int itemId)
     {
-        _customValues ??= await _dbFactory.GetRepository<GuildWarsItemRepository>()
-                                          .GetQuery()
-                                          .Where(obj => obj.CustomValue != null)
-                                          .Select(obj => new CustomValueData
-                                                         {
-                                                             ItemId = obj.ItemId,
-                                                             Value = obj.CustomValue.Value,
-                                                             IsCustomValueThresholdActivated = obj.IsCustomValueThresholdActivated
-                                                         })
-                                          .ToListAsync()
-                                          .ConfigureAwait(false);
-
         var items = new List<ItemValue>();
 
         var startItem = await GetValue(itemId, items).ConfigureAwait(false);
@@ -120,152 +86,89 @@ public sealed class GuildWars2ItemValueCalculator : LocatedServiceBase, IDisposa
 
         itemValues.Add(itemValue);
 
-        var customValue = _customValues.FirstOrDefault(obj => obj.ItemId == itemId);
+        var customValue = await _itemData.GetCustomValue(itemId).ConfigureAwait(false);
 
         if (customValue != null)
         {
             itemValue.Value = itemId;
         }
 
-        if (_items.TryGetValue(itemId, out var item) == false)
-        {
-            item = await _connector.GetItem(itemId)
-                                   .ConfigureAwait(false);
+        var item = await _itemData.GetItem(itemId).ConfigureAwait(false);
 
-            if (item == null)
-            {
-                var itemEntity = _dbFactory.GetRepository<GuildWarsItemRepository>()
-                                           .GetQuery()
-                                           .FirstOrDefault(obj => obj.ItemId == itemId);
-
-                if (itemEntity != null)
-                {
-                    item = new Item
-                           {
-                               Id = itemId,
-                               VendorValue = itemEntity.VendorValue
-                           };
-                }
-            }
-
-            _items[itemId] = item;
-        }
-
-        if (item != null)
-        {
-            itemValue.Name = item.Name;
-
-            if (itemValue.Value == null)
-            {
-                if (item.Flags?.Any(obj => obj is "SoulbindOnAcquire" or "AccountBound") != true)
-                {
-                    if (_tradingsPostValues.TryGetValue(itemId, out var tradingPostValue) == false)
-                    {
-                        var prices = await _connector.GetTradingPostPrices([itemId])
-                                                     .ConfigureAwait(false);
-
-                        tradingPostValue = _tradingsPostValues[itemId] = prices.FirstOrDefault();
-                    }
-
-                    if (tradingPostValue?.TradingPostSellValue.UnitPrice > 0)
-                    {
-                        itemValue.Value = tradingPostValue.TradingPostSellValue.UnitPrice;
-                    }
-                    else if (item.VendorValue > 0)
-                    {
-                        itemValue.Value = item.VendorValue.Value;
-                    }
-                }
-
-                if (itemValue.Value == null)
-                {
-                    if (_recipes.TryGetValue(itemId, out var recipe) == false)
-                    {
-                        var ingredients = await _dbFactory.GetRepository<GuildWarsCustomRecipeEntryRepository>()
-                                                          .GetQuery()
-                                                          .Where(obj => obj.ItemId == itemId)
-                                                          .ToListAsync()
-                                                          .ConfigureAwait(false);
-
-                        if (ingredients.Count > 0)
-                        {
-                            recipe = new ItemRecipe
-                                     {
-                                         Ingredients = ingredients.Select(obj2 => new ItemIngredient
-                                                                                  {
-                                                                                      ItemId = obj2.IngredientItemId,
-                                                                                      Count = obj2.IngredientCount
-                                                                                  })
-                                                                  .ToList(),
-                                         OutputItemCount = 1
-                                     };
-                        }
-                        else
-                        {
-                            recipe = await _connector.GetRecipe(itemId)
-                                                     .ConfigureAwait(false);
-                        }
-
-                        _recipes[itemId] = recipe;
-                    }
-
-                    if (recipe != null)
-                    {
-                        if (recipe.Ingredients?.Count > 0)
-                        {
-                            foreach (var ingredient in recipe.Ingredients)
-                            {
-                                var subItem = await GetValue(ingredient.ItemId, itemValues).ConfigureAwait(false);
-
-                                subItem.Count = ingredient.Count;
-                            }
-                        }
-
-                        if (recipe.GuildIngredients?.Count > 0)
-                        {
-                            foreach (var ingredient in recipe.GuildIngredients)
-                            {
-                                if (_conversions.TryGetValue(ingredient.UpgradeId, out var upgradeItemId) == false)
-                                {
-                                    upgradeItemId = _conversions[ingredient.UpgradeId] = _dbFactory.GetRepository<GuildWarsItemGuildUpgradeConversionRepository>()
-                                                                                                   .GetQuery()
-                                                                                                   .Where(obj => obj.UpgradeId == ingredient.UpgradeId)
-                                                                                                   .Select(obj => (int?)obj.ItemId)
-                                                                                                   .FirstOrDefault();
-                                }
-
-                                if (upgradeItemId != null)
-                                {
-                                    var subItem = await GetValue(upgradeItemId.Value, itemValues).ConfigureAwait(false);
-
-                                    subItem.Count = ingredient.Count;
-                                }
-                                else
-                                {
-                                    itemValues.Add(new ItemValue
-                                                   {
-                                                       IsUpgrade = true,
-                                                       Id = ingredient.UpgradeId,
-                                                       Name = "Missing upgrade conversion"
-                                                   });
-                                }
-                            }
-                        }
-                    }
-                    else
-                    {
-                        itemValue.ErrorMessage = "Missing recipe";
-                    }
-                }
-            }
-        }
-        else
+        if (item == null)
         {
             itemValue.Name = "?";
             itemValue.ErrorMessage = "Unknown item";
+
+            return itemValue;
+        }
+
+        itemValue.Name = item.Name;
+        itemValue.Value ??= await GuildWars2ItemMarketValue.GetValue(_itemData, item, itemId).ConfigureAwait(false);
+
+        if (itemValue.Value == null)
+        {
+            await AddIngredients(itemValue, itemValues).ConfigureAwait(false);
         }
 
         return itemValue;
+    }
+
+    /// <summary>
+    /// Add the values of all ingredients of an item
+    /// </summary>
+    /// <param name="itemValue">Item</param>
+    /// <param name="itemValues">Item values</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task AddIngredients(ItemValue itemValue, List<ItemValue> itemValues)
+    {
+        var recipe = await _itemData.GetRecipe(itemValue.Id).ConfigureAwait(false);
+
+        if (recipe == null)
+        {
+            itemValue.ErrorMessage = "Missing recipe";
+
+            return;
+        }
+
+        foreach (var ingredient in recipe.Ingredients ?? [])
+        {
+            var subItem = await GetValue(ingredient.ItemId, itemValues).ConfigureAwait(false);
+
+            subItem.Count = ingredient.Count;
+        }
+
+        foreach (var ingredient in recipe.GuildIngredients ?? [])
+        {
+            await AddGuildIngredient(ingredient, itemValues).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Add the value of a guild upgrade
+    /// </summary>
+    /// <param name="ingredient">Guild upgrade</param>
+    /// <param name="itemValues">Item values</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task AddGuildIngredient(GuildIngredient ingredient, List<ItemValue> itemValues)
+    {
+        var itemId = _itemData.GetUpgradeItemId(ingredient.UpgradeId);
+
+        if (itemId == null)
+        {
+            itemValues.Add(new ItemValue
+                           {
+                               IsUpgrade = true,
+                               Id = ingredient.UpgradeId,
+                               Name = "Missing upgrade conversion"
+                           });
+
+            return;
+        }
+
+        var subItem = await GetValue(itemId.Value, itemValues).ConfigureAwait(false);
+
+        subItem.Count = ingredient.Count;
     }
 
     #endregion // Methods
@@ -275,7 +178,7 @@ public sealed class GuildWars2ItemValueCalculator : LocatedServiceBase, IDisposa
     /// <inheritdoc/>
     public void Dispose()
     {
-        _connector.Dispose();
+        _connector?.Dispose();
     }
 
     #endregion // IDisposable

@@ -45,6 +45,28 @@ public class GuildRankSetupDialogElement : DialogEmbedReactionElementBase<bool>
     #region Methods
 
     /// <summary>
+    /// Move all ranks down, beginning with the given order
+    /// </summary>
+    /// <param name="dbFactory">Repository factory</param>
+    /// <param name="firstOrder">Order of the first rank to be moved</param>
+    private static void MoveRanksDown(RepositoryFactory dbFactory, int firstOrder)
+    {
+        var order = firstOrder + 1;
+
+        foreach (var currentRankId in dbFactory.GetRepository<GuildRankRepository>()
+                                               .GetQuery()
+                                               .Where(obj => obj.Order >= firstOrder)
+                                               .OrderBy(obj => obj.Order)
+                                               .Select(obj => obj.Id))
+        {
+            dbFactory.GetRepository<GuildRankRepository>()
+                     .Refresh(obj => obj.Id == currentRankId,
+                              obj => obj.Order = order);
+            order++;
+        }
+    }
+
+    /// <summary>
     /// Returns the existing levels
     /// </summary>
     /// <returns>Levels</returns>
@@ -81,6 +103,93 @@ public class GuildRankSetupDialogElement : DialogEmbedReactionElementBase<bool>
         }
 
         return _ranks;
+    }
+
+    /// <summary>
+    /// Add a rank
+    /// </summary>
+    /// <returns><see langword="true"/> to show the dialog again</returns>
+    private async Task<bool> AddRank()
+    {
+        var data = await DialogHandler.RunForm<CreateGuildRankFormData>(CommandContext, false)
+                                      .ConfigureAwait(false);
+
+        using (var dbFactory = RepositoryFactory.CreateInstance())
+        {
+            var rank = new GuildRankEntity
+                       {
+                           GuildId = dbFactory.GetRepository<GuildRepository>()
+                                              .GetQuery()
+                                              .Where(obj => obj.DiscordServerId == CommandContext.Guild.Id)
+                                              .Select(obj => obj.Id)
+                                              .First(),
+                           DiscordRoleId = data.DiscordRoleId,
+                           InGameName = data.InGameName,
+                           Percentage = data.Percentage,
+                           Order = data.SuperiorId != null
+                                       ? dbFactory.GetRepository<GuildRankRepository>()
+                                                  .GetQuery()
+                                                  .Where(obj => obj.Id == data.SuperiorId)
+                                                  .Select(obj => obj.Order)
+                                                  .First() + 1
+                                       : 0
+                       };
+
+            if (dbFactory.GetRepository<GuildRankRepository>()
+                         .Add(rank))
+            {
+                MoveRanksDown(dbFactory, rank.Order);
+
+                DialogContext.SetValue("RankId", rank.Id);
+
+                await RunRankEditor().ConfigureAwait(false);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Edit a rank
+    /// </summary>
+    /// <returns><see langword="true"/> to show the dialog again</returns>
+    private async Task<bool> EditRank()
+    {
+        var levelId = await RunSubElement<GuildRankSelectionDialogElement, int>().ConfigureAwait(false);
+
+        DialogContext.SetValue("RankId", levelId);
+
+        await RunRankEditor().ConfigureAwait(false);
+
+        return true;
+    }
+
+    /// <summary>
+    /// Run the editor of the current rank until it is finished
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task RunRankEditor()
+    {
+        bool repeat;
+
+        do
+        {
+            repeat = await RunSubElement<GuildRankEditDialogElement, bool>().ConfigureAwait(false);
+        }
+        while (repeat);
+    }
+
+    /// <summary>
+    /// Delete a rank
+    /// </summary>
+    /// <returns><see langword="true"/> to show the dialog again</returns>
+    private async Task<bool> DeleteRank()
+    {
+        var rankId = await RunSubElement<GuildRankSelectionDialogElement, int>().ConfigureAwait(false);
+
+        DialogContext.SetValue("RankId", rankId);
+
+        return await RunSubElement<GuildRankDeletionDialogElement, bool>().ConfigureAwait(false);
     }
 
     #endregion // Methods
@@ -124,63 +233,7 @@ public class GuildRankSetupDialogElement : DialogEmbedReactionElementBase<bool>
                              {
                                  Emote = DiscordEmoteService.GetAddEmote(CommandContext.Client),
                                  CommandText = LocalizationGroup.GetFormattedText("AddCommand", "{0} Add rank", DiscordEmoteService.GetAddEmote(CommandContext.Client)),
-                                 Func = async () =>
-                                        {
-                                            var data = await DialogHandler.RunForm<CreateGuildRankFormData>(CommandContext, false)
-                                                                          .ConfigureAwait(false);
-
-                                            using (var dbFactory = RepositoryFactory.CreateInstance())
-                                            {
-                                                var rank = new GuildRankEntity
-                                                           {
-                                                               GuildId = dbFactory.GetRepository<GuildRepository>()
-                                                                                  .GetQuery()
-                                                                                  .Where(obj => obj.DiscordServerId == CommandContext.Guild.Id)
-                                                                                  .Select(obj => obj.Id)
-                                                                                  .First(),
-                                                               DiscordRoleId = data.DiscordRoleId,
-                                                               InGameName = data.InGameName,
-                                                               Percentage = data.Percentage,
-                                                               Order = data.SuperiorId != null
-                                                                           ? dbFactory.GetRepository<GuildRankRepository>()
-                                                                                      .GetQuery()
-                                                                                      .Where(obj => obj.Id == data.SuperiorId)
-                                                                                      .Select(obj => obj.Order)
-                                                                                      .First() + 1
-                                                                           : 0
-                                                           };
-
-                                                if (dbFactory.GetRepository<GuildRankRepository>()
-                                                             .Add(rank))
-                                                {
-                                                    var order = rank.Order + 1;
-
-                                                    foreach (var currentRankId in dbFactory.GetRepository<GuildRankRepository>()
-                                                                                           .GetQuery()
-                                                                                           .Where(obj => obj.Order >= rank.Order)
-                                                                                           .OrderBy(obj => obj.Order)
-                                                                                           .Select(obj => obj.Id))
-                                                    {
-                                                        dbFactory.GetRepository<GuildRankRepository>()
-                                                                 .Refresh(obj => obj.Id == currentRankId,
-                                                                          obj => obj.Order = order);
-                                                        order++;
-                                                    }
-
-                                                    DialogContext.SetValue("RankId", rank.Id);
-
-                                                    bool repeat;
-
-                                                    do
-                                                    {
-                                                        repeat = await RunSubElement<GuildRankEditDialogElement, bool>().ConfigureAwait(false);
-                                                    }
-                                                    while (repeat);
-                                                }
-                                            }
-
-                                            return true;
-                                        }
+                                 Func = AddRank
                              }
                          ];
 
@@ -190,36 +243,14 @@ public class GuildRankSetupDialogElement : DialogEmbedReactionElementBase<bool>
                                {
                                    Emote = DiscordEmoteService.GetEditEmote(CommandContext.Client),
                                    CommandText = LocalizationGroup.GetFormattedText("EditCommand", "{0} Edit rank", DiscordEmoteService.GetEditEmote(CommandContext.Client)),
-                                   Func = async () =>
-                                          {
-                                              var levelId = await RunSubElement<GuildRankSelectionDialogElement, int>().ConfigureAwait(false);
-
-                                              DialogContext.SetValue("RankId", levelId);
-
-                                              bool repeat;
-
-                                              do
-                                              {
-                                                  repeat = await RunSubElement<GuildRankEditDialogElement, bool>().ConfigureAwait(false);
-                                              }
-                                              while (repeat);
-
-                                              return true;
-                                          }
+                                   Func = EditRank
                                });
 
                 _reactions.Add(new ReactionData<bool>
                                {
                                    Emote = DiscordEmoteService.GetTrashCanEmote(CommandContext.Client),
                                    CommandText = LocalizationGroup.GetFormattedText("DeleteCommand", "{0} Delete rank", DiscordEmoteService.GetTrashCanEmote(CommandContext.Client)),
-                                   Func = async () =>
-                                          {
-                                              var rankId = await RunSubElement<GuildRankSelectionDialogElement, int>().ConfigureAwait(false);
-
-                                              DialogContext.SetValue("RankId", rankId);
-
-                                              return await RunSubElement<GuildRankDeletionDialogElement, bool>().ConfigureAwait(false);
-                                          }
+                                   Func = DeleteRank
                                });
             }
 

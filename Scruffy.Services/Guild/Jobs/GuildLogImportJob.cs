@@ -87,6 +87,83 @@ public class GuildLogImportJob : LocatedAsyncJob
         return true;
     }
 
+    /// <summary>
+    /// Import a log entry
+    /// </summary>
+    /// <param name="dbFactory">Repository factory</param>
+    /// <param name="guildId">Id of the guild</param>
+    /// <param name="discordChannel">Discord channel</param>
+    /// <param name="guildRankService">Guild rank service</param>
+    /// <param name="entry">Entry</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task ImportEntry(RepositoryFactory dbFactory, long guildId, IMessageChannel discordChannel, Lazy<GuildRankService> guildRankService, GuildLogEntry entry)
+    {
+        if (dbFactory.GetRepository<GuildLogEntryRepository>()
+                     .Add(new GuildLogEntryEntity
+                          {
+                              GuildId = guildId,
+                              Id = entry.Id,
+                              Time = entry.Time.ToLocalTime(),
+                              Type = entry.Type,
+                              User = entry.User,
+                              KickedBy = entry.KickedBy,
+                              InvitedBy = entry.InvitedBy,
+                              Operation = entry.Operation,
+                              ItemId = entry.ItemId,
+                              Count = entry.Count,
+                              Coins = entry.Coins,
+                              ChangedBy = entry.ChangedBy,
+                              OldRank = entry.OldRank,
+                              NewRank = entry.NewRank,
+                              UpgradeId = entry.UpgradeId,
+                              RecipeId = entry.RecipeId,
+                              Action = entry.Action,
+                              Activity = entry.Activity,
+                              TotalParticipants = entry.TotalParticipants,
+                              Participants = string.Join(';', entry.Participants?.Where(obj => string.IsNullOrWhiteSpace(obj) == false) ?? []),
+                              MessageOfTheDay = entry.MessageOfTheDay
+                          }) == false)
+        {
+            return;
+        }
+
+        if (await ProcessEntry(guildId, discordChannel, guildRankService, entry).ConfigureAwait(false))
+        {
+            dbFactory.GetRepository<GuildLogEntryRepository>()
+                     .Refresh(obj => obj.GuildId == guildId
+                                     && obj.Id == entry.Id,
+                              obj => obj.IsProcessed = true);
+        }
+    }
+
+    /// <summary>
+    /// Process a log entry
+    /// </summary>
+    /// <param name="guildId">Id of the guild</param>
+    /// <param name="discordChannel">Discord channel</param>
+    /// <param name="guildRankService">Guild rank service</param>
+    /// <param name="entry">Entry</param>
+    /// <returns>Is the entry completely processed?</returns>
+    private async Task<bool> ProcessEntry(long guildId, IMessageChannel discordChannel, Lazy<GuildRankService> guildRankService, GuildLogEntry entry)
+    {
+        try
+        {
+            return entry.Type switch
+                   {
+                       GuildLogEntryEntity.Types.Joined => await OnJoined(discordChannel, entry).ConfigureAwait(false),
+                       GuildLogEntryEntity.Types.Kick => await OnKick(discordChannel, entry).ConfigureAwait(false),
+                       GuildLogEntryEntity.Types.RankChange => await OnRankChanged(discordChannel, guildRankService.Value, guildId, entry).ConfigureAwait(false),
+                       _ => false
+                   };
+        }
+        catch (Exception ex)
+        {
+            LoggingService.AddJobLogEntry(LogEntryLevel.Error, nameof(GuildLogImportJob), ex.Message, null, ex);
+
+            return false;
+        }
+    }
+
     #endregion // Methods
 
     #region LocatedAsyncJob
@@ -138,57 +215,7 @@ public class GuildLogImportJob : LocatedAsyncJob
                         {
                             foreach (var entry in (await connector.GetGuildLogEntries(guild.GuildId, guild.LastLogEntryId).ConfigureAwait(false)).OrderBy(obj => obj.Id))
                             {
-                                if (dbFactory.GetRepository<GuildLogEntryRepository>()
-                                             .Add(new GuildLogEntryEntity
-                                                  {
-                                                      GuildId = guild.Id,
-                                                      Id = entry.Id,
-                                                      Time = entry.Time.ToLocalTime(),
-                                                      Type = entry.Type,
-                                                      User = entry.User,
-                                                      KickedBy = entry.KickedBy,
-                                                      InvitedBy = entry.InvitedBy,
-                                                      Operation = entry.Operation,
-                                                      ItemId = entry.ItemId,
-                                                      Count = entry.Count,
-                                                      Coins = entry.Coins,
-                                                      ChangedBy = entry.ChangedBy,
-                                                      OldRank = entry.OldRank,
-                                                      NewRank = entry.NewRank,
-                                                      UpgradeId = entry.UpgradeId,
-                                                      RecipeId = entry.RecipeId,
-                                                      Action = entry.Action,
-                                                      Activity = entry.Activity,
-                                                      TotalParticipants = entry.TotalParticipants,
-                                                      Participants = string.Join(';', entry.Participants?.Where(obj => string.IsNullOrWhiteSpace(obj) == false) ?? []),
-                                                      MessageOfTheDay = entry.MessageOfTheDay
-                                                  }))
-                                {
-                                    var isProcessed = false;
-
-                                    try
-                                    {
-                                        isProcessed = entry.Type switch
-                                                      {
-                                                          GuildLogEntryEntity.Types.Joined => await OnJoined(discordChannel, entry).ConfigureAwait(false),
-                                                          GuildLogEntryEntity.Types.Kick => await OnKick(discordChannel, entry).ConfigureAwait(false),
-                                                          GuildLogEntryEntity.Types.RankChange => await OnRankChanged(discordChannel, guildRankService.Value, guild.Id, entry).ConfigureAwait(false),
-                                                          _ => isProcessed
-                                                      };
-                                    }
-                                    catch (Exception ex)
-                                    {
-                                        LoggingService.AddJobLogEntry(LogEntryLevel.Error, nameof(GuildLogImportJob), ex.Message, null, ex);
-                                    }
-
-                                    if (isProcessed)
-                                    {
-                                        dbFactory.GetRepository<GuildLogEntryRepository>()
-                                                 .Refresh(obj => obj.GuildId == guild.Id
-                                                                 && obj.Id == entry.Id,
-                                                          obj => obj.IsProcessed = true);
-                                    }
-                                }
+                                await ImportEntry(dbFactory, guild.Id, discordChannel, guildRankService, entry).ConfigureAwait(false);
                             }
                         }
                         catch (Exception ex)

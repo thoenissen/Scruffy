@@ -89,50 +89,13 @@ public class GuildUserConfigurationService : LocatedServiceBase
         {
             try
             {
-                var builder = new EmbedBuilder();
-
-                builder.WithTitle(LocalizationGroup.GetText("UserConfiguration", "User configuration"));
-                builder.WithDescription(LocalizationGroup.GetText("Description", "With the following assistant you are able to change the user configuration. Select one of the following options to change them."));
-
-                builder.AddField(LocalizationGroup.GetText("User", "User"), member.Mention);
-
-                var stringBuilder = new StringBuilder();
-
-                stringBuilder.AppendLine($"{LocalizationGroup.GetText(nameof(userConfiguration.IsFixedRank), "Excluded from ranking changes")}: {(userConfiguration.IsFixedRank ? DiscordEmoteService.GetCheckEmote(context.Client) : DiscordEmoteService.GetCrossEmote(context.Client))}");
-                stringBuilder.AppendLine($"{LocalizationGroup.GetText(nameof(userConfiguration.IsInactive), "Inactive")}: {(userConfiguration.IsInactive ? DiscordEmoteService.GetCheckEmote(context.Client) : DiscordEmoteService.GetCrossEmote(context.Client))}");
-                builder.AddField(LocalizationGroup.GetText("Configuration", "Configuration"), stringBuilder);
+                var builder = CreateEmbed(context, member, userConfiguration);
 
                 var components = context.Interactivity.CreateTemporaryComponentContainer<int>(obj => obj.User.Id == context.User.Id);
 
                 await using (components.ConfigureAwait(false))
                 {
-                    var componentsBuilder = new ComponentBuilder();
-                    var selectMenu = new SelectMenuBuilder().WithCustomId(components.AddSelectMenu(0))
-                                                            .WithPlaceholder(LocalizationGroup.GetText("PlaceHolder", "Select the value to be changed..."));
-
-                    selectMenu.AddOption(LocalizationGroup.GetText(nameof(userConfiguration.IsFixedRank), "Excluded from ranking changes"),
-                                         nameof(userConfiguration.IsFixedRank));
-
-                    selectMenu.AddOption(LocalizationGroup.GetText(nameof(userConfiguration.IsInactive), "Inactive"),
-                                         nameof(userConfiguration.IsInactive));
-
-                    componentsBuilder.WithSelectMenu(selectMenu);
-
-                    if (message == null)
-                    {
-                        message = await context.SendMessageAsync(embed: builder.Build(),
-                                                                 components: componentsBuilder.Build())
-                                               .ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        await message.ModifyAsync(obj =>
-                                                  {
-                                                      obj.Embed = builder.Build();
-                                                      obj.Components = componentsBuilder.Build();
-                                                  })
-                                     .ConfigureAwait(false);
-                    }
+                    message = await ShowMessage(context, message, builder, CreateSelection(components)).ConfigureAwait(false);
 
                     components.StartTimeout();
 
@@ -142,20 +105,7 @@ public class GuildUserConfigurationService : LocatedServiceBase
                     await component.DeferAsync()
                                    .ConfigureAwait(false);
 
-                    switch (component.Data.Values.FirstOrDefault())
-                    {
-                        case nameof(userConfiguration.IsFixedRank):
-                            {
-                                userConfiguration.IsFixedRank = userConfiguration.IsFixedRank == false;
-                            }
-                            break;
-
-                        case nameof(userConfiguration.IsInactive):
-                            {
-                                userConfiguration.IsInactive = userConfiguration.IsInactive == false;
-                            }
-                            break;
-                    }
+                    ToggleValue(userConfiguration, component.Data.Values.FirstOrDefault());
                 }
 
                 continueEdit = _repositoryFactory.GetRepository<GuildUserConfigurationRepository>()
@@ -172,28 +122,7 @@ public class GuildUserConfigurationService : LocatedServiceBase
                 if (continueEdit
                     && userConfiguration.IsInactive)
                 {
-                    var ranks = _repositoryFactory.GetRepository<GuildRankRepository>()
-                                                  .GetQuery()
-                                                  .OrderByDescending(obj => obj.Order)
-                                                  .Select(obj => obj.Id)
-                                                  .Take(2)
-                                                  .ToList();
-
-                    if (ranks.Count == 2)
-                    {
-                        var inactiveRankId = ranks[0];
-                        var lastRankId = ranks[1];
-
-                        _repositoryFactory.GetRepository<GuildRankAssignmentRepository>()
-                                          .Refresh(obj => obj.UserId == userConfiguration.UserId
-                                                          && obj.GuildId == userConfiguration.GuildId
-                                                          && obj.RankId == inactiveRankId,
-                                                   obj =>
-                                                   {
-                                                       obj.RankId = lastRankId;
-                                                       obj.TimeStamp = DateTime.Now;
-                                                   });
-                    }
+                    ReplaceInactiveRank(userConfiguration);
                 }
             }
             catch (ScruffyTimeoutException)
@@ -211,6 +140,133 @@ public class GuildUserConfigurationService : LocatedServiceBase
             }
         }
         while (continueEdit);
+    }
+
+    /// <summary>
+    /// Change a value of the user configuration
+    /// </summary>
+    /// <param name="userConfiguration">User configuration</param>
+    /// <param name="valueName">Name of the value</param>
+    private static void ToggleValue(GuildUserConfigurationEntity userConfiguration, string valueName)
+    {
+        switch (valueName)
+        {
+            case nameof(userConfiguration.IsFixedRank):
+                {
+                    userConfiguration.IsFixedRank = userConfiguration.IsFixedRank == false;
+                }
+                break;
+
+            case nameof(userConfiguration.IsInactive):
+                {
+                    userConfiguration.IsInactive = userConfiguration.IsInactive == false;
+                }
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Show the current state of the assistant
+    /// </summary>
+    /// <param name="context">Context</param>
+    /// <param name="message">Message of the assistant or <see langword="null"/> if it is not sent yet</param>
+    /// <param name="builder">Embed builder</param>
+    /// <param name="componentsBuilder">Component builder</param>
+    /// <returns>Message of the assistant</returns>
+    private static async Task<IUserMessage> ShowMessage(IContextContainer context, IUserMessage message, EmbedBuilder builder, ComponentBuilder componentsBuilder)
+    {
+        if (message == null)
+        {
+            return await context.SendMessageAsync(embed: builder.Build(),
+                                                  components: componentsBuilder.Build())
+                                .ConfigureAwait(false);
+        }
+
+        await message.ModifyAsync(obj =>
+                                  {
+                                      obj.Embed = builder.Build();
+                                      obj.Components = componentsBuilder.Build();
+                                  })
+                     .ConfigureAwait(false);
+
+        return message;
+    }
+
+    /// <summary>
+    /// Create the embed with the current configuration
+    /// </summary>
+    /// <param name="context">Context</param>
+    /// <param name="member">Configured member</param>
+    /// <param name="userConfiguration">User configuration</param>
+    /// <returns>Embed builder</returns>
+    private EmbedBuilder CreateEmbed(IContextContainer context, IGuildUser member, GuildUserConfigurationEntity userConfiguration)
+    {
+        var builder = new EmbedBuilder();
+
+        builder.WithTitle(LocalizationGroup.GetText("UserConfiguration", "User configuration"));
+        builder.WithDescription(LocalizationGroup.GetText("Description", "With the following assistant you are able to change the user configuration. Select one of the following options to change them."));
+
+        builder.AddField(LocalizationGroup.GetText("User", "User"), member.Mention);
+
+        var stringBuilder = new StringBuilder();
+
+        stringBuilder.AppendLine($"{LocalizationGroup.GetText(nameof(userConfiguration.IsFixedRank), "Excluded from ranking changes")}: {(userConfiguration.IsFixedRank ? DiscordEmoteService.GetCheckEmote(context.Client) : DiscordEmoteService.GetCrossEmote(context.Client))}");
+        stringBuilder.AppendLine($"{LocalizationGroup.GetText(nameof(userConfiguration.IsInactive), "Inactive")}: {(userConfiguration.IsInactive ? DiscordEmoteService.GetCheckEmote(context.Client) : DiscordEmoteService.GetCrossEmote(context.Client))}");
+        builder.AddField(LocalizationGroup.GetText("Configuration", "Configuration"), stringBuilder);
+
+        return builder;
+    }
+
+    /// <summary>
+    /// Create the selection of the value to be changed
+    /// </summary>
+    /// <param name="components">Components container</param>
+    /// <returns>Component builder</returns>
+    private ComponentBuilder CreateSelection(TemporaryComponentsContainer<int> components)
+    {
+        var componentsBuilder = new ComponentBuilder();
+        var selectMenu = new SelectMenuBuilder().WithCustomId(components.AddSelectMenu(0))
+                                                .WithPlaceholder(LocalizationGroup.GetText("PlaceHolder", "Select the value to be changed..."));
+
+        selectMenu.AddOption(LocalizationGroup.GetText(nameof(GuildUserConfigurationEntity.IsFixedRank), "Excluded from ranking changes"),
+                             nameof(GuildUserConfigurationEntity.IsFixedRank));
+
+        selectMenu.AddOption(LocalizationGroup.GetText(nameof(GuildUserConfigurationEntity.IsInactive), "Inactive"),
+                             nameof(GuildUserConfigurationEntity.IsInactive));
+
+        componentsBuilder.WithSelectMenu(selectMenu);
+
+        return componentsBuilder;
+    }
+
+    /// <summary>
+    /// Replace the rank for inactive users with the last regular rank
+    /// </summary>
+    /// <param name="userConfiguration">User configuration</param>
+    private void ReplaceInactiveRank(GuildUserConfigurationEntity userConfiguration)
+    {
+        var ranks = _repositoryFactory.GetRepository<GuildRankRepository>()
+                                      .GetQuery()
+                                      .OrderByDescending(obj => obj.Order)
+                                      .Select(obj => obj.Id)
+                                      .Take(2)
+                                      .ToList();
+
+        if (ranks.Count == 2)
+        {
+            var inactiveRankId = ranks[0];
+            var lastRankId = ranks[1];
+
+            _repositoryFactory.GetRepository<GuildRankAssignmentRepository>()
+                              .Refresh(obj => obj.UserId == userConfiguration.UserId
+                                              && obj.GuildId == userConfiguration.GuildId
+                                              && obj.RankId == inactiveRankId,
+                                       obj =>
+                                       {
+                                           obj.RankId = lastRankId;
+                                           obj.TimeStamp = DateTime.Now;
+                                       });
+        }
     }
 
     #endregion // Methods

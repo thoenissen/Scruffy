@@ -125,6 +125,127 @@ public sealed partial class UserAdministrationPage : IDisposable
         }
     }
 
+    /// <summary>
+    /// Loads the members of the Discord server with their Guild Wars 2 accounts
+    /// </summary>
+    /// <param name="guildId">Id of the guild</param>
+    /// <returns>Members of the Discord server</returns>
+    private List<UserDTO> LoadDiscordServerMembers(long guildId)
+    {
+        return _repositoryFactory.GetRepository<DiscordServerMemberRepository>()
+                                 .GetQuery()
+                                 .Where(member => member.ServerId == WebAppConfiguration.DiscordServerId)
+                                 .GroupJoin(_repositoryFactory.GetRepository<DiscordAccountRepository>()
+                                                              .GetQuery(),
+                                            member => member.AccountId,
+                                            account => account.Id,
+                                            (member, accounts) => new
+                                                                  {
+                                                                      Member = member,
+                                                                      Accounts = accounts
+                                                                  })
+                                 .SelectMany(join => join.Accounts.DefaultIfEmpty(),
+                                             (join, account) => new
+                                                                {
+                                                                    join.Member.Name,
+                                                                    UserId = account != null
+                                                                                 ? (long?)account.UserId
+                                                                                 : null
+                                                                })
+                                 .GroupJoin(_repositoryFactory.GetRepository<GuildWarsAccountRepository>()
+                                                              .GetQuery(),
+                                            member => member.UserId,
+                                            account => account.UserId,
+                                            (member, accounts) => new
+                                                                  {
+                                                                      Member = member,
+                                                                      Accounts = accounts
+                                                                  })
+                                 .SelectMany(join => join.Accounts.DefaultIfEmpty(),
+                                             (join, account) => new UserDTO
+                                                                {
+                                                                    DiscordAccountName = join.Member.Name,
+                                                                    GuildWarsAccountName = account != null
+                                                                                               ? account.Name
+                                                                                               : string.Empty,
+                                                                    IsGuildMember = account != null,
+                                                                    IsApiKeyValid = account != null
+                                                                                    && (account.Permissions.HasFlag(GuildWars2ApiPermission.RequiredPermissions)
+                                                                                        || account.ApiKey == "Free-To-Play"),
+                                                                    UserId = join.Member.UserId,
+                                                                    GuildId = guildId,
+                                                                    GuildWarsAccountApiKey = account != null
+                                                                                                 ? account.ApiKey
+                                                                                                 : null
+                                                                })
+                                 .ToList();
+    }
+
+    /// <summary>
+    /// Loads the current guild members who have no account on the Discord server
+    /// </summary>
+    /// <param name="guildId">Id of the guild</param>
+    /// <returns>Guild members without a member of the Discord server</returns>
+    private List<UserDTO> LoadGuildMembersWithoutDiscordServerMember(long guildId)
+    {
+        var guildWarsAccounts = _repositoryFactory.GetRepository<GuildWarsAccountRepository>()
+                                                  .GetQuery();
+
+        var discordAccounts = _repositoryFactory.GetRepository<DiscordAccountRepository>()
+                                                .GetQuery();
+
+        var discordMembers = _repositoryFactory.GetRepository<DiscordServerMemberRepository>()
+                                               .GetQuery()
+                                               .Where(member => member.ServerId == WebAppConfiguration.DiscordServerId);
+
+        return _repositoryFactory.GetRepository<GuildWarsGuildHistoricMemberRepository>()
+                                 .GetQuery()
+                                 .Where(member => member.Date == DateTime.Today
+                                                  && member.GuildId == guildId
+                                                  && guildWarsAccounts.Any(guildWarsAccount => guildWarsAccount.Name == member.Name
+                                                                                               && discordAccounts.Any(discordAccount => discordAccount.UserId == guildWarsAccount.UserId
+                                                                                                                                        && discordMembers.Any(discordMember => discordMember.AccountId == discordAccount.Id))) == false)
+                                 .Select(member => new UserDTO
+                                                   {
+                                                       DiscordAccountName = string.Empty,
+                                                       GuildWarsAccountName = member.Name,
+                                                       IsGuildMember = true,
+                                                       IsApiKeyValid = guildWarsAccounts.Any(guildWarsAccount => guildWarsAccount.Name == member.Name
+                                                                                                                 && (guildWarsAccount.Permissions.HasFlag(GuildWars2ApiPermission.RequiredPermissions)
+                                                                                                                     || guildWarsAccount.ApiKey == "Free-To-Play")),
+                                                       UserId = guildWarsAccounts.Where(guildWarsAccount => guildWarsAccount.Name == member.Name)
+                                                                                 .Select(guildWarsAccount => (long?)guildWarsAccount.UserId)
+                                                                                 .FirstOrDefault(),
+                                                       GuildId = guildId,
+                                                       GuildWarsAccountApiKey = guildWarsAccounts.Where(guildWarsAccount => guildWarsAccount.Name == member.Name)
+                                                                                                 .Select(guildWarsAccount => guildWarsAccount.ApiKey)
+                                                                                                 .FirstOrDefault()
+                                                   })
+                                 .ToList();
+    }
+
+    /// <summary>
+    /// Applies the stored guild configurations to the loaded users
+    /// </summary>
+    /// <param name="guildId">Id of the guild</param>
+    private void ApplyConfigurations(long guildId)
+    {
+        var configurations = _repositoryFactory.GetRepository<GuildUserConfigurationRepository>()
+                                               .GetQuery()
+                                               .Where(obj => obj.GuildId == guildId)
+                                               .ToDictionary(obj => obj.UserId);
+
+        foreach (var user in _users)
+        {
+            if (user.UserId.HasValue
+                && configurations.TryGetValue(user.UserId.Value, out var config))
+            {
+                user.IsFixedRank = config.IsFixedRank;
+                user.IsInactive = config.IsInactive;
+            }
+        }
+    }
+
     #endregion // Methods
 
     #region ComponentBase
@@ -140,103 +261,10 @@ public sealed partial class UserAdministrationPage : IDisposable
                                         .Select(obj => obj.Id)
                                         .FirstOrDefault();
 
-        _users = _repositoryFactory.GetRepository<DiscordServerMemberRepository>()
-                                   .GetQuery()
-                                   .Where(member => member.ServerId == WebAppConfiguration.DiscordServerId)
-                                   .GroupJoin(_repositoryFactory.GetRepository<DiscordAccountRepository>()
-                                                                .GetQuery(),
-                                              member => member.AccountId,
-                                              account => account.Id,
-                                              (member, accounts) => new
-                                                                    {
-                                                                        Member = member,
-                                                                        Accounts = accounts
-                                                                    })
-                                   .SelectMany(join => join.Accounts.DefaultIfEmpty(),
-                                               (join, account) => new
-                                                                  {
-                                                                      join.Member.Name,
-                                                                      UserId = account != null
-                                                                                   ? (long?)account.UserId
-                                                                                   : null
-                                                                  })
-                                   .GroupJoin(_repositoryFactory.GetRepository<GuildWarsAccountRepository>()
-                                                                .GetQuery(),
-                                              member => member.UserId,
-                                              account => account.UserId,
-                                              (member, accounts) => new
-                                                                    {
-                                                                        Member = member,
-                                                                        Accounts = accounts
-                                                                    })
-                                   .SelectMany(join => join.Accounts.DefaultIfEmpty(),
-                                               (join, account) => new UserDTO
-                                                                  {
-                                                                      DiscordAccountName = join.Member.Name,
-                                                                      GuildWarsAccountName = account != null
-                                                                                                 ? account.Name
-                                                                                                 : string.Empty,
-                                                                      IsGuildMember = account != null,
-                                                                      IsApiKeyValid = account != null
-                                                                                      && (account.Permissions.HasFlag(GuildWars2ApiPermission.RequiredPermissions)
-                                                                                          || account.ApiKey == "Free-To-Play"),
-                                                                      UserId = join.Member.UserId,
-                                                                      GuildId = guildId,
-                                                                      GuildWarsAccountApiKey = account != null
-                                                                                                   ? account.ApiKey
-                                                                                                   : null
-                                                                  })
-                                   .ToList();
+        _users = LoadDiscordServerMembers(guildId);
+        _users.AddRange(LoadGuildMembersWithoutDiscordServerMember(guildId));
 
-        var guildWarsAccounts = _repositoryFactory.GetRepository<GuildWarsAccountRepository>()
-                                                  .GetQuery();
-
-        var discordAccounts = _repositoryFactory.GetRepository<DiscordAccountRepository>()
-                                                .GetQuery();
-
-        var discordMembers = _repositoryFactory.GetRepository<DiscordServerMemberRepository>()
-                                               .GetQuery()
-                                               .Where(member => member.ServerId == WebAppConfiguration.DiscordServerId);
-
-        _users.AddRange(_repositoryFactory.GetRepository<GuildWarsGuildHistoricMemberRepository>()
-                                          .GetQuery()
-                                          .Where(member => member.Date == DateTime.Today
-                                                           && member.GuildId == guildId
-                                                           && guildWarsAccounts.Any(guildWarsAccount => guildWarsAccount.Name == member.Name
-                                                                                                        && discordAccounts.Any(discordAccount => discordAccount.UserId == guildWarsAccount.UserId
-                                                                                                                                                 && discordMembers.Any(discordMember => discordMember.AccountId == discordAccount.Id))) == false)
-                                          .Select(member => new UserDTO
-                                                            {
-                                                                DiscordAccountName = string.Empty,
-                                                                GuildWarsAccountName = member.Name,
-                                                                IsGuildMember = true,
-                                                                IsApiKeyValid = guildWarsAccounts.Any(guildWarsAccount => guildWarsAccount.Name == member.Name
-                                                                                                                          && (guildWarsAccount.Permissions.HasFlag(GuildWars2ApiPermission.RequiredPermissions)
-                                                                                                                              || guildWarsAccount.ApiKey == "Free-To-Play")),
-                                                                UserId = guildWarsAccounts.Where(guildWarsAccount => guildWarsAccount.Name == member.Name)
-                                                                                          .Select(guildWarsAccount => (long?)guildWarsAccount.UserId)
-                                                                                          .FirstOrDefault(),
-                                                                GuildId = guildId,
-                                                                GuildWarsAccountApiKey = guildWarsAccounts.Where(guildWarsAccount => guildWarsAccount.Name == member.Name)
-                                                                                                          .Select(guildWarsAccount => guildWarsAccount.ApiKey)
-                                                                                                          .FirstOrDefault()
-                                                            })
-                                          .ToList());
-
-        var configurations = _repositoryFactory.GetRepository<GuildUserConfigurationRepository>()
-                                               .GetQuery()
-                                               .Where(obj => obj.GuildId == guildId)
-                                               .ToDictionary(obj => obj.UserId);
-
-        foreach (var user in _users)
-        {
-            if (user.UserId.HasValue
-                && configurations.TryGetValue(user.UserId.Value, out var config))
-            {
-                user.IsFixedRank = config.IsFixedRank;
-                user.IsInactive = config.IsInactive;
-            }
-        }
+        ApplyConfigurations(guildId);
 
         OnFilterChanged();
     }

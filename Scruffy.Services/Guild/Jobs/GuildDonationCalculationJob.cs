@@ -5,8 +5,6 @@ using Scruffy.Data.Entity.Repositories.Guild;
 using Scruffy.Data.Entity.Repositories.GuildWars2.GameData;
 using Scruffy.Data.Entity.Tables.Guild;
 using Scruffy.Data.Enumerations.General;
-using Scruffy.Data.Json.GuildWars2.Items;
-using Scruffy.Data.Services.Guild;
 using Scruffy.Services.Core;
 using Scruffy.Services.Core.JobScheduler;
 using Scruffy.Services.WebApi;
@@ -248,43 +246,12 @@ public class GuildDonationCalculationJob : LocatedAsyncJob
     /// <returns>Item value calculator</returns>
     private async Task<GuildDonationItemValueCalculator> CreateValueCalculator(List<int?> itemIds)
     {
-        var customValues = await _dbFactory.GetRepository<GuildWarsItemRepository>()
-                                           .GetQuery()
-                                           .Where(obj => obj.CustomValue != null)
-                                           .Select(obj => new CustomValueData
-                                                          {
-                                                              ItemId = obj.ItemId,
-                                                              Value = obj.CustomValue.Value,
-                                                              IsCustomValueThresholdActivated = obj.IsCustomValueThresholdActivated
-                                                          })
-                                           .ToListAsync()
-                                           .ConfigureAwait(false);
+        var itemData = new GuildWars2ItemDataSource(_dbFactory, new GuildWars2ApiConnector(null));
 
-        var customRecipes = await _dbFactory.GetRepository<GuildWarsCustomRecipeEntryRepository>()
-                                            .GetQuery()
-                                            .Select(obj => obj)
-                                            .ToListAsync()
-                                            .ConfigureAwait(false);
+        await itemData.Preload(itemIds)
+                      .ConfigureAwait(false);
 
-        var connector = new GuildWars2ApiConnector(null);
-
-        var tradingsPostValues = (await connector.GetTradingPostPrices(itemIds).ConfigureAwait(false)).ToDictionary(obj => obj.Id, obj => obj);
-        var items = (await connector.GetItems(itemIds).ConfigureAwait(false)).ToDictionary(obj => obj.Id, obj => obj);
-
-        var recipes = customRecipes.GroupBy(obj => obj.ItemId)
-                                   .ToDictionary(obj => obj.Key,
-                                                 obj => new ItemRecipe
-                                                        {
-                                                            Ingredients = obj.Select(obj2 => new ItemIngredient
-                                                                                             {
-                                                                                                 ItemId = obj2.IngredientItemId,
-                                                                                                 Count = obj2.IngredientCount
-                                                                                             })
-                                                                             .ToList(),
-                                                            OutputItemCount = 1
-                                                        });
-
-        return new GuildDonationItemValueCalculator(_dbFactory, connector, customValues, items, tradingsPostValues, recipes);
+        return new GuildDonationItemValueCalculator(itemData);
     }
 
     /// <summary>

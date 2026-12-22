@@ -1,11 +1,7 @@
-using System.Collections.Generic;
 using System.Threading.Tasks;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-using Scruffy.Data.Json.GuildWars2.Items;
-using Scruffy.Data.Json.GuildWars2.TradingPost;
-using Scruffy.Data.Services.Guild;
 using Scruffy.Services.Guild;
 
 namespace Scruffy.Services.Test;
@@ -16,63 +12,25 @@ namespace Scruffy.Services.Test;
 [TestClass]
 public class GuildDonationItemValueCalculatorTests
 {
-    #region Constants
-
-    /// <summary>
-    /// Id of the item whose value is calculated
-    /// </summary>
-    private const int ItemId = 1;
-
-    /// <summary>
-    /// Id of an ingredient
-    /// </summary>
-    private const int IngredientId = 2;
-
-    #endregion // Constants
-
-    #region Fields
-
-    /// <summary>
-    /// Custom values
-    /// </summary>
-    private readonly List<CustomValueData> _customValues = [];
-
-    /// <summary>
-    /// Items
-    /// </summary>
-    private readonly Dictionary<int, Item> _items = [];
-
-    /// <summary>
-    /// Trading post prices
-    /// </summary>
-    private readonly Dictionary<int, TradingPostItemPrice> _tradingPostValues = [];
-
-    /// <summary>
-    /// Recipes
-    /// </summary>
-    private readonly Dictionary<int, ItemRecipe> _recipes = [];
-
-    #endregion // Fields
-
     #region Methods
 
     /// <summary>
-    /// A custom value takes precedence over the trading post and keeps its threshold flag
+    /// A custom value takes precedence over everything else and defines the threshold relevance
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
     [TestMethod]
     public async Task CustomValueTakesPrecedence()
     {
-        AddItem(ItemId, 500, 20);
+        var data = new ItemDataSourceStub();
 
-        _customValues.Add(new CustomValueData
-                          {
-                              ItemId = ItemId,
-                              Value = 42,
-                              IsCustomValueThresholdActivated = true
-                          });
+        data.AddItem(1, 5);
+        data.TradingPostPrices[1] = 7;
+        data.AddCustomValue(1, 100, true);
 
-        Assert.AreEqual((42L, true), await GetValue().ConfigureAwait(false));
+        var value = await new GuildDonationItemValueCalculator(data).GetValue(1).ConfigureAwait(false);
+
+        Assert.AreEqual((100L, true), value);
+        Assert.IsEmpty(data.RequestedItems);
     }
 
     /// <summary>
@@ -82,21 +40,53 @@ public class GuildDonationItemValueCalculatorTests
     [TestMethod]
     public async Task TradingPostPriceIsUsedBeforeVendorValue()
     {
-        AddItem(ItemId, 500, 20);
+        var data = new ItemDataSourceStub();
 
-        Assert.AreEqual((500L, false), await GetValue().ConfigureAwait(false));
+        data.AddItem(1, 5);
+        data.TradingPostPrices[1] = 7;
+
+        var value = await new GuildDonationItemValueCalculator(data).GetValue(1).ConfigureAwait(false);
+
+        Assert.AreEqual((7L, false), value);
     }
 
     /// <summary>
-    /// The vendor value is used if the item has no trading post price
+    /// Without a price above zero, the vendor value is used
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
     [TestMethod]
     public async Task VendorValueIsUsedWithoutTradingPostPrice()
     {
-        AddItem(ItemId, 0, 20);
+        var data = new ItemDataSourceStub();
 
-        Assert.AreEqual((20L, false), await GetValue().ConfigureAwait(false));
+        data.AddItem(1, 5);
+        data.TradingPostPrices[1] = 0;
+
+        var value = await new GuildDonationItemValueCalculator(data).GetValue(1).ConfigureAwait(false);
+
+        Assert.AreEqual((5L, false), value);
+    }
+
+    /// <summary>
+    /// Bound items are not sellable and are valued by their recipe
+    /// </summary>
+    /// <param name="flag">Flag of the item</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    [TestMethod]
+    [DataRow("SoulbindOnAcquire")]
+    [DataRow("AccountBound")]
+    public async Task PricesOfBoundItemsAreIgnored(string flag)
+    {
+        var data = new ItemDataSourceStub();
+
+        data.AddItem(1, 5, flag);
+        data.TradingPostPrices[1] = 7;
+        data.AddItem(2, 10);
+        data.AddRecipe(1, 1, [(2, 2)]);
+
+        var value = await new GuildDonationItemValueCalculator(data).GetValue(1).ConfigureAwait(false);
+
+        Assert.AreEqual((20L, false), value);
     }
 
     /// <summary>
@@ -106,57 +96,178 @@ public class GuildDonationItemValueCalculatorTests
     [TestMethod]
     public async Task AccountBoundItemIsCalculatedFromRecipe()
     {
-        AddItem(ItemId, 500, 20, "AccountBound");
-        AddItem(IngredientId, 30, 0);
+        var data = new ItemDataSourceStub();
 
-        _recipes[ItemId] = new ItemRecipe
-                           {
-                               Ingredients = [
-                                                 new ItemIngredient
-                                                 {
-                                                     ItemId = IngredientId,
-                                                     Count = 4
-                                                 }
-                                             ],
-                               OutputItemCount = 2
-                           };
+        data.AddItem(1, 20, "AccountBound");
+        data.TradingPostPrices[1] = 500;
+        data.AddItem(2, 0);
+        data.TradingPostPrices[2] = 30;
+        data.AddRecipe(1, 2, [(2, 4)]);
 
-        Assert.AreEqual((60L, false), await GetValue().ConfigureAwait(false));
+        var value = await new GuildDonationItemValueCalculator(data).GetValue(1).ConfigureAwait(false);
+
+        Assert.AreEqual((60L, false), value);
     }
 
     /// <summary>
-    /// Add an item
+    /// Without any price, the value is the sum of the ingredients
     /// </summary>
-    /// <param name="itemId">Id of the item</param>
-    /// <param name="tradingPostPrice">Trading post price</param>
-    /// <param name="vendorValue">Vendor value</param>
-    /// <param name="flags">Flags</param>
-    private void AddItem(int itemId, int tradingPostPrice, long vendorValue, params List<string> flags)
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    [TestMethod]
+    public async Task UnsellableItemIsCalculatedFromRecipe()
     {
-        _items[itemId] = new Item
-                         {
-                             Id = itemId,
-                             VendorValue = vendorValue,
-                             Flags = flags
-                         };
+        var data = new ItemDataSourceStub();
 
-        _tradingPostValues[itemId] = new TradingPostItemPrice
-                                     {
-                                         Id = itemId,
-                                         TradingPostSellValue = new TradingPostSellValue
-                                                                {
-                                                                    UnitPrice = tradingPostPrice
-                                                                }
-                                     };
+        data.AddItem(1, 0);
+        data.AddItem(2, 10);
+        data.AddItem(3, 4);
+        data.AddRecipe(1, 1, [(2, 2), (3, 3)]);
+
+        var value = await new GuildDonationItemValueCalculator(data).GetValue(1).ConfigureAwait(false);
+
+        Assert.AreEqual((32L, false), value);
     }
 
     /// <summary>
-    /// Calculate the value. All data is available, therefore neither the database nor the API is accessed.
+    /// The value of the ingredients is divided by the number of created items and rounded down
     /// </summary>
-    /// <returns>Value</returns>
-    private Task<(long Value, bool IsDonationThresholdRelevant)?> GetValue()
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    [TestMethod]
+    public async Task ValueIsDividedByOutputCountWithoutRemainder()
     {
-        return new GuildDonationItemValueCalculator(null, null, _customValues, _items, _tradingPostValues, _recipes).GetValue(ItemId);
+        var data = new ItemDataSourceStub();
+
+        data.AddItem(1);
+        data.AddItem(2, 10);
+        data.AddRecipe(1, 3, [(2, 1)]);
+
+        var value = await new GuildDonationItemValueCalculator(data).GetValue(1).ConfigureAwait(false);
+
+        Assert.AreEqual((3L, false), value);
+    }
+
+    /// <summary>
+    /// Guild upgrades are valued by the item they correspond to
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    [TestMethod]
+    public async Task GuildIngredientsAreIncluded()
+    {
+        var data = new ItemDataSourceStub();
+
+        data.AddItem(1);
+        data.AddItem(2, 10);
+        data.AddItem(3, 7);
+        data.UpgradeItems[30] = 3;
+        data.AddRecipe(1, 1, [(2, 1)], [(30, 2)]);
+
+        var value = await new GuildDonationItemValueCalculator(data).GetValue(1).ConfigureAwait(false);
+
+        Assert.AreEqual((24L, false), value);
+    }
+
+    /// <summary>
+    /// A guild upgrade without a corresponding item makes the value unknown
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    [TestMethod]
+    public async Task MissingUpgradeConversionHasNoValue()
+    {
+        var data = new ItemDataSourceStub();
+
+        data.AddItem(1);
+        data.AddItem(2, 10);
+        data.AddRecipe(1, 1, [(2, 1)], [(30, 2)]);
+
+        var value = await new GuildDonationItemValueCalculator(data).GetValue(1).ConfigureAwait(false);
+
+        Assert.IsNull(value);
+    }
+
+    /// <summary>
+    /// An ingredient without a value makes the value unknown and skips the other ingredients, but not the guild upgrades
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    [TestMethod]
+    public async Task CalculationStopsAtFirstUnknownIngredient()
+    {
+        var data = new ItemDataSourceStub();
+
+        data.AddItem(1);
+        data.AddItem(3, 10);
+        data.AddItem(4, 10);
+        data.UpgradeItems[40] = 4;
+        data.AddRecipe(1, 1, [(2, 1), (3, 1)], [(40, 1)]);
+
+        var value = await new GuildDonationItemValueCalculator(data).GetValue(1).ConfigureAwait(false);
+
+        Assert.IsNull(value);
+        Assert.AreSequenceEqual([1, 2, 4], data.RequestedItems);
+    }
+
+    /// <summary>
+    /// An unknown item has no value
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    [TestMethod]
+    public async Task UnknownItemHasNoValue()
+    {
+        var data = new ItemDataSourceStub();
+
+        var value = await new GuildDonationItemValueCalculator(data).GetValue(1).ConfigureAwait(false);
+
+        Assert.IsNull(value);
+    }
+
+    /// <summary>
+    /// An item without a price and a recipe has no value
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    [TestMethod]
+    public async Task ItemWithoutRecipeHasNoValue()
+    {
+        var data = new ItemDataSourceStub();
+
+        data.AddItem(1);
+
+        var value = await new GuildDonationItemValueCalculator(data).GetValue(1).ConfigureAwait(false);
+
+        Assert.IsNull(value);
+    }
+
+    /// <summary>
+    /// A recipe without ingredients is worth nothing
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    [TestMethod]
+    public async Task EmptyRecipeIsWorthNothing()
+    {
+        var data = new ItemDataSourceStub();
+
+        data.AddItem(1);
+        data.AddRecipe(1, 1, null);
+
+        var value = await new GuildDonationItemValueCalculator(data).GetValue(1).ConfigureAwait(false);
+
+        Assert.AreEqual((0L, false), value);
+    }
+
+    /// <summary>
+    /// A calculated value is not relevant for the threshold, even if the value of an ingredient is
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    [TestMethod]
+    public async Task ThresholdRelevanceOfIngredientsIsLost()
+    {
+        var data = new ItemDataSourceStub();
+
+        data.AddItem(1);
+        data.AddCustomValue(2, 100, true);
+        data.AddRecipe(1, 1, [(2, 2)]);
+
+        var value = await new GuildDonationItemValueCalculator(data).GetValue(1).ConfigureAwait(false);
+
+        Assert.AreEqual((200L, false), value);
     }
 
     #endregion // Methods

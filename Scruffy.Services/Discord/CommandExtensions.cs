@@ -153,40 +153,62 @@ internal static class CommandExtensions
             }
             else
             {
-                var options = new List<ApplicationCommandOptionProperties>();
+                args.Add(moduleInfo.ToSlashGroupProps(args));
+            }
+        }
+    }
 
-                foreach (var command in moduleInfo.SlashCommands)
-                {
-                    if (command.IgnoreGroupNames)
-                    {
-                        args.Add(command.ToApplicationCommandProps());
-                    }
-                    else
-                    {
-                        options.Add(command.ToApplicationCommandOptionProps());
-                    }
-                }
+    /// <summary>
+    /// Convert a module with a slash group to <see cref="SlashCommandProperties"/>
+    /// </summary>
+    /// <param name="moduleInfo">Module information</param>
+    /// <param name="args">Arguments to which commands without the group are added</param>
+    /// <returns>Properties of the slash group</returns>
+    private static SlashCommandProperties ToSlashGroupProps(this ModuleInfo moduleInfo, List<ApplicationCommandProperties> args)
+    {
+        var options = new List<ApplicationCommandOptionProperties>();
 
-                options.AddRange(moduleInfo.SubModules?.SelectMany(subModule => subModule.ParseSubModule(args)));
+        moduleInfo.ParseSlashCommands(args, options);
 
-                var props = new SlashCommandBuilder().WithName(moduleInfo.SlashGroupName)
-                                                     .WithDescription(moduleInfo.Description)
-                                                     .WithContextTypes(moduleInfo.IsEnabledInDm
-                                                                           ? [InteractionContextType.Guild, InteractionContextType.PrivateChannel, InteractionContextType.BotDm]
-                                                                           : [InteractionContextType.Guild, InteractionContextType.PrivateChannel])
-                                                     .WithDefaultMemberPermissions(moduleInfo.DefaultMemberPermissions)
-                                                     .WithNameLocalizations(new Dictionary<string, string>())
-                                                     .WithDescriptionLocalizations(new Dictionary<string, string>())
-                                                     .Build();
+        options.AddRange(moduleInfo.SubModules?.SelectMany(subModule => subModule.ParseSubModule(args)));
 
-                if (options.Count > SlashCommandBuilder.MaxOptionsCount)
-                {
-                    throw new InvalidOperationException($"Slash Commands cannot have more than {SlashCommandBuilder.MaxOptionsCount} command parameters");
-                }
+        var props = new SlashCommandBuilder().WithName(moduleInfo.SlashGroupName)
+                                             .WithDescription(moduleInfo.Description)
+                                             .WithContextTypes(moduleInfo.IsEnabledInDm
+                                                                   ? [InteractionContextType.Guild, InteractionContextType.PrivateChannel, InteractionContextType.BotDm]
+                                                                   : [InteractionContextType.Guild, InteractionContextType.PrivateChannel])
+                                             .WithDefaultMemberPermissions(moduleInfo.DefaultMemberPermissions)
+                                             .WithNameLocalizations(new Dictionary<string, string>())
+                                             .WithDescriptionLocalizations(new Dictionary<string, string>())
+                                             .Build();
 
-                props.Options = options;
+        if (options.Count > SlashCommandBuilder.MaxOptionsCount)
+        {
+            throw new InvalidOperationException($"Slash Commands cannot have more than {SlashCommandBuilder.MaxOptionsCount} command parameters");
+        }
 
-                args.Add(props);
+        props.Options = options;
+
+        return props;
+    }
+
+    /// <summary>
+    /// Parse the slash commands of a module
+    /// </summary>
+    /// <param name="moduleInfo">Module information</param>
+    /// <param name="args">Arguments to which commands ignoring the group names are added</param>
+    /// <param name="options">Options to which all other commands are added</param>
+    private static void ParseSlashCommands(this ModuleInfo moduleInfo, List<ApplicationCommandProperties> args, List<ApplicationCommandOptionProperties> options)
+    {
+        foreach (var command in moduleInfo.SlashCommands)
+        {
+            if (command.IgnoreGroupNames)
+            {
+                args.Add(command.ToApplicationCommandProps());
+            }
+            else
+            {
+                options.Add(command.ToApplicationCommandOptionProps());
             }
         }
     }
@@ -210,17 +232,7 @@ internal static class CommandExtensions
 
         options.AddRange(moduleInfo.SubModules?.SelectMany(subModule => subModule.ParseSubModule(args)));
 
-        foreach (var command in moduleInfo.SlashCommands)
-        {
-            if (command.IgnoreGroupNames)
-            {
-                args.Add(command.ToApplicationCommandProps());
-            }
-            else
-            {
-                options.Add(command.ToApplicationCommandOptionProps());
-            }
-        }
+        moduleInfo.ParseSlashCommands(args, options);
 
         return moduleInfo.IsSlashGroup
                    ? [

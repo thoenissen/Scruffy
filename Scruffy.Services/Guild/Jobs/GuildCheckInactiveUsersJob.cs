@@ -45,6 +45,41 @@ public class GuildCheckInactiveUsersJob : LocatedAsyncJob
 
     #endregion // Constructor
 
+    #region Methods
+
+    /// <summary>
+    /// Append an inactive user
+    /// </summary>
+    /// <param name="stringBuilder">String builder</param>
+    /// <param name="name">Name</param>
+    /// <param name="timeStamp">Date of the rank assignment</param>
+    private void AppendUser(StringBuilder stringBuilder, string name, DateTime timeStamp)
+    {
+        stringBuilder.Append(Format.Bold(name));
+        stringBuilder.Append(" (");
+        stringBuilder.Append(timeStamp.ToString("g", LocalizationGroup.CultureInfo));
+        stringBuilder.Append(" | ");
+
+        var days = (DateTime.Now - timeStamp).TotalDays.ToString("0");
+
+        stringBuilder.Append(days);
+        stringBuilder.Append(" ");
+
+        if (days == "1")
+        {
+            stringBuilder.Append(LocalizationGroup.GetText("Day", "Day"));
+        }
+        else
+        {
+            stringBuilder.Append(LocalizationGroup.GetText("Days", "Days"));
+        }
+
+        stringBuilder.Append(")");
+        stringBuilder.Append(Environment.NewLine);
+    }
+
+    #endregion // Methods
+
     #region LocatedAsyncJob
 
     /// <inheritdoc/>
@@ -100,50 +135,32 @@ public class GuildCheckInactiveUsersJob : LocatedAsyncJob
                                                                                     && obj2.Name == obj.Name))
                                                   .ToList();
 
-            if (inactiveUsers.Count > 0)
+            if (inactiveUsers.Count == 0)
             {
-                var embedBuilder = new EmbedBuilder().WithTitle(LocalizationGroup.GetText("InactiveUsers", "Inactive users"))
-                                                     .WithFooter("Scruffy", "https://cdn.discordapp.com/app-icons/838381119585648650/823930922cbe1e5a9fa8552ed4b2a392.png?size=64")
-                                                     .WithColor(Color.Green)
-                                                     .WithTimestamp(DateTime.Now);
+                continue;
+            }
 
-                var stringBuilder = new StringBuilder();
+            var embedBuilder = new EmbedBuilder().WithTitle(LocalizationGroup.GetText("InactiveUsers", "Inactive users"))
+                                                 .WithFooter("Scruffy", "https://cdn.discordapp.com/app-icons/838381119585648650/823930922cbe1e5a9fa8552ed4b2a392.png?size=64")
+                                                 .WithColor(Color.Green)
+                                                 .WithTimestamp(DateTime.Now);
 
-                foreach (var user in inactiveUsers)
-                {
-                    stringBuilder.Append(Format.Bold(user.Name));
-                    stringBuilder.Append(" (");
-                    stringBuilder.Append(user.TimeStamp.ToString("g", LocalizationGroup.CultureInfo));
-                    stringBuilder.Append(" | ");
+            var stringBuilder = new StringBuilder();
 
-                    var days = (DateTime.Now - user.TimeStamp).TotalDays.ToString("0");
+            foreach (var user in inactiveUsers)
+            {
+                AppendUser(stringBuilder, user.Name, user.TimeStamp);
+            }
 
-                    stringBuilder.Append(days);
-                    stringBuilder.Append(" ");
+            embedBuilder.WithDescription(stringBuilder.ToString());
 
-                    if (days == "1")
-                    {
-                        stringBuilder.Append(LocalizationGroup.GetText("Day", "Day"));
-                    }
-                    else
-                    {
-                        stringBuilder.Append(LocalizationGroup.GetText("Days", "Days"));
-                    }
+            var channel = await _discordClient.GetChannelAsync(guild.DiscordChannelId)
+                                              .ConfigureAwait(false);
 
-                    stringBuilder.Append(")");
-                    stringBuilder.Append(Environment.NewLine);
-                }
-
-                embedBuilder.WithDescription(stringBuilder.ToString());
-
-                var channel = await _discordClient.GetChannelAsync(guild.DiscordChannelId)
-                                                  .ConfigureAwait(false);
-
-                if (channel is ITextChannel textChannel)
-                {
-                    await textChannel.SendMessageAsync(embed: embedBuilder.Build())
-                                     .ConfigureAwait(false);
-                }
+            if (channel is ITextChannel textChannel)
+            {
+                await textChannel.SendMessageAsync(embed: embedBuilder.Build())
+                                 .ConfigureAwait(false);
             }
         }
     }

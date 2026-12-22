@@ -57,6 +57,28 @@ public abstract class DialogEmbedReactionElementBase<TData> : DialogElementBase<
     /// <returns>Result</returns>
     protected abstract TData DefaultFunc();
 
+    /// <summary>
+    /// Executes the function of the reaction selected by the user
+    /// </summary>
+    /// <param name="reactions">Available reactions</param>
+    /// <param name="userReaction">Reaction of the user</param>
+    /// <returns>Result of the selected reaction or the default result</returns>
+    private async Task<TData> HandleReaction(IReadOnlyList<ReactionData<TData>> reactions, IReaction userReaction)
+    {
+        if (reactions?.Count > 0)
+        {
+            foreach (var reaction in reactions)
+            {
+                if (reaction.Emote.Name == userReaction.Emote.Name)
+                {
+                    return await reaction.Func().ConfigureAwait(false);
+                }
+            }
+        }
+
+        return DefaultFunc();
+    }
+
     #endregion // Methods
 
     #region DialogElementBase
@@ -102,18 +124,7 @@ public abstract class DialogEmbedReactionElementBase<TData> : DialogElementBase<
 
         if (userReaction != null)
         {
-            if (reactions?.Count > 0)
-            {
-                foreach (var reaction in reactions)
-                {
-                    if (reaction.Emote.Name == userReaction.Emote.Name)
-                    {
-                        return await reaction.Func().ConfigureAwait(false);
-                    }
-                }
-            }
-
-            return DefaultFunc();
+            return await HandleReaction(reactions, userReaction).ConfigureAwait(false);
         }
 
         throw new ScruffyTimeoutException();

@@ -52,6 +52,179 @@ public class CalendarParticipantsEditDialogElement : DialogEmbedSelectMenuElemen
 
     #endregion // Constructor
 
+    #region Methods
+
+    /// <summary>
+    /// Loads the stored participants or the leader of the appointment if there are none
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task LoadParticipants()
+    {
+        _data.Participants = [];
+
+        using (var dbFactory = RepositoryFactory.CreateInstance())
+        {
+            foreach (var entry in dbFactory.GetRepository<CalendarAppointmentParticipantRepository>()
+                                           .GetQuery()
+                                           .Where(obj => obj.AppointmentId == _data.AppointmentId)
+                                           .Select(obj => new
+                                                          {
+                                                              UserId = obj.User
+                                                                          .DiscordAccounts
+                                                                          .Select(obj2 => obj2.Id)
+                                                                          .FirstOrDefault(),
+                                                              obj.IsLeader
+                                                          }))
+            {
+                _data.Participants.Add(new CalendarAppointmentParticipantData
+                                       {
+                                           Member = await CommandContext.Guild
+                                                                        .GetUserAsync(entry.UserId)
+                                                                        .ConfigureAwait(false),
+                                           IsLeader = entry.IsLeader
+                                       });
+            }
+
+            if (_data.Participants.Count == 0)
+            {
+                var userId = dbFactory.GetRepository<CalendarAppointmentRepository>()
+                                      .GetQuery()
+                                      .Where(obj => obj.Id == _data.AppointmentId)
+                                      .Select(obj => obj.Leader
+                                                        .DiscordAccounts
+                                                        .Select(obj2 => (ulong?)obj2.Id)
+                                                        .FirstOrDefault())
+                                      .FirstOrDefault();
+
+                if (userId != null)
+                {
+                    _data.Participants.Add(new CalendarAppointmentParticipantData
+                                           {
+                                               Member = await CommandContext.Guild
+                                                                            .GetUserAsync(userId.Value)
+                                                                            .ConfigureAwait(false),
+                                               IsLeader = true
+                                           });
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Adds the members who are not participating yet
+    /// </summary>
+    /// <param name="members">Members</param>
+    private void AddParticipants(List<IGuildUser> members)
+    {
+        if (members == null)
+        {
+            return;
+        }
+
+        foreach (var member in members)
+        {
+            if (_data.Participants.Any(obj => obj.Member.Id == member.Id) == false)
+            {
+                _data.Participants.Add(new CalendarAppointmentParticipantData
+                                       {
+                                           Member = member,
+                                           IsLeader = false
+                                       });
+            }
+        }
+    }
+
+    /// <summary>
+    /// Removes the members from the participants
+    /// </summary>
+    /// <param name="members">Members</param>
+    private void RemoveParticipants(List<IGuildUser> members)
+    {
+        if (members == null)
+        {
+            return;
+        }
+
+        foreach (var member in members)
+        {
+            var entry = _data.Participants.FirstOrDefault(obj => obj.Member.Id == member.Id);
+
+            if (entry != null)
+            {
+                _data.Participants.Remove(entry);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Marks the members as leaders and adds them if they are not participating yet
+    /// </summary>
+    /// <param name="members">Members</param>
+    private void SetLeaders(List<IGuildUser> members)
+    {
+        if (members == null)
+        {
+            return;
+        }
+
+        foreach (var member in members)
+        {
+            var entry = _data.Participants.FirstOrDefault(obj => obj.Member.Id == member.Id);
+
+            if (entry != null)
+            {
+                entry.IsLeader = true;
+            }
+            else
+            {
+                _data.Participants.Add(new CalendarAppointmentParticipantData
+                                       {
+                                           Member = member,
+                                           IsLeader = true
+                                       });
+            }
+        }
+    }
+
+    /// <summary>
+    /// Stores the participants
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task CommitParticipants()
+    {
+        using (var dbFactory = RepositoryFactory.CreateInstance())
+        {
+            dbFactory.GetRepository<CalendarAppointmentParticipantRepository>()
+                     .RemoveRange(obj => obj.AppointmentId == _data.AppointmentId);
+
+            foreach (var entry in _data.Participants)
+            {
+                await _userManagementService.CheckDiscordAccountAsync(entry.Member)
+                                            .ConfigureAwait(false);
+
+                var user = await _userManagementService.GetUserByDiscordAccountId(entry.Member)
+                                                       .ConfigureAwait(false);
+
+                if (dbFactory.GetRepository<CalendarAppointmentParticipantRepository>()
+                             .Add(new CalendarAppointmentParticipantEntity
+                                  {
+                                      AppointmentId = _data.AppointmentId,
+                                      UserId = user.Id,
+                                      IsLeader = entry.IsLeader
+                                  }) == false)
+                {
+                    throw dbFactory.LastError;
+                }
+            }
+        }
+
+        await CommandContext.Channel
+                            .SendMessageAsync(LocalizationGroup.GetText("CommitSuccess", "The participants list has been refreshed."))
+                            .ConfigureAwait(false);
+    }
+
+    #endregion // Methods
+
     #region DialogEmbedSelectMenuElementBase
 
     /// <inheritdoc/>
@@ -66,54 +239,7 @@ public class CalendarParticipantsEditDialogElement : DialogEmbedSelectMenuElemen
 
         if (_data.Participants == null)
         {
-            _data.Participants = [];
-
-            using (var dbFactory = RepositoryFactory.CreateInstance())
-            {
-                foreach (var entry in dbFactory.GetRepository<CalendarAppointmentParticipantRepository>()
-                                               .GetQuery()
-                                               .Where(obj => obj.AppointmentId == _data.AppointmentId)
-                                               .Select(obj => new
-                                                              {
-                                                                  UserId = obj.User
-                                                                              .DiscordAccounts
-                                                                              .Select(obj2 => obj2.Id)
-                                                                              .FirstOrDefault(),
-                                                                  obj.IsLeader
-                                                              }))
-                {
-                    _data.Participants.Add(new CalendarAppointmentParticipantData
-                                           {
-                                               Member = await CommandContext.Guild
-                                                                            .GetUserAsync(entry.UserId)
-                                                                            .ConfigureAwait(false),
-                                               IsLeader = entry.IsLeader
-                                           });
-                }
-
-                if (_data.Participants.Count == 0)
-                {
-                    var userId = dbFactory.GetRepository<CalendarAppointmentRepository>()
-                                          .GetQuery()
-                                          .Where(obj => obj.Id == _data.AppointmentId)
-                                          .Select(obj => obj.Leader
-                                                            .DiscordAccounts
-                                                            .Select(obj2 => (ulong?)obj2.Id)
-                                                            .FirstOrDefault())
-                                          .FirstOrDefault();
-
-                    if (userId != null)
-                    {
-                        _data.Participants.Add(new CalendarAppointmentParticipantData
-                                               {
-                                                   Member = await CommandContext.Guild
-                                                                                .GetUserAsync(userId.Value)
-                                                                                .ConfigureAwait(false),
-                                                   IsLeader = true
-                                               });
-                    }
-                }
-            }
+            await LoadParticipants().ConfigureAwait(false);
         }
 
         if (_data.Participants.Count > 0)
@@ -178,22 +304,7 @@ public class CalendarParticipantsEditDialogElement : DialogEmbedSelectMenuElemen
                                     CommandText = LocalizationGroup.GetText("AddUserCommand", "Add user"),
                                     Response = async () =>
                                                {
-                                                   var members = await RunSubElement<CalendarAddParticipantsDialogElement, List<IGuildUser>>().ConfigureAwait(false);
-
-                                                   if (members != null)
-                                                   {
-                                                       foreach (var member in members)
-                                                       {
-                                                           if (_data.Participants.Any(obj => obj.Member.Id == member.Id) == false)
-                                                           {
-                                                               _data.Participants.Add(new CalendarAppointmentParticipantData
-                                                                                      {
-                                                                                          Member = member,
-                                                                                          IsLeader = false
-                                                                                      });
-                                                           }
-                                                       }
-                                                   }
+                                                   AddParticipants(await RunSubElement<CalendarAddParticipantsDialogElement, List<IGuildUser>>().ConfigureAwait(false));
 
                                                    return true;
                                                }
@@ -205,22 +316,7 @@ public class CalendarParticipantsEditDialogElement : DialogEmbedSelectMenuElemen
                                     CommandText = LocalizationGroup.GetText("AddVoiceChannelCommand", "Add channel"),
                                     Response = async () =>
                                                {
-                                                   var members = await RunSubElement<CalendarAddVoiceChannelDialogElement, List<IGuildUser>>().ConfigureAwait(false);
-
-                                                   if (members != null)
-                                                   {
-                                                       foreach (var member in members)
-                                                       {
-                                                           if (_data.Participants.Any(obj => obj.Member.Id == member.Id) == false)
-                                                           {
-                                                               _data.Participants.Add(new CalendarAppointmentParticipantData
-                                                                                      {
-                                                                                          Member = member,
-                                                                                          IsLeader = false
-                                                                                      });
-                                                           }
-                                                       }
-                                                   }
+                                                   AddParticipants(await RunSubElement<CalendarAddVoiceChannelDialogElement, List<IGuildUser>>().ConfigureAwait(false));
 
                                                    return true;
                                                }
@@ -232,20 +328,7 @@ public class CalendarParticipantsEditDialogElement : DialogEmbedSelectMenuElemen
                                     CommandText = LocalizationGroup.GetText("RemoveUserCommand", "Remove user"),
                                     Response = async () =>
                                                {
-                                                   var members = await RunSubElement<CalendarRemoveParticipantsDialogElement, List<IGuildUser>>().ConfigureAwait(false);
-
-                                                   if (members != null)
-                                                   {
-                                                       foreach (var member in members)
-                                                       {
-                                                           var entry = _data.Participants.FirstOrDefault(obj => obj.Member.Id == member.Id);
-
-                                                           if (entry != null)
-                                                           {
-                                                               _data.Participants.Remove(entry);
-                                                           }
-                                                       }
-                                                   }
+                                                   RemoveParticipants(await RunSubElement<CalendarRemoveParticipantsDialogElement, List<IGuildUser>>().ConfigureAwait(false));
 
                                                    return true;
                                                }
@@ -257,28 +340,7 @@ public class CalendarParticipantsEditDialogElement : DialogEmbedSelectMenuElemen
                                     CommandText = LocalizationGroup.GetText("SetLeaderCommand", "Leader"),
                                     Response = async () =>
                                                {
-                                                   var members = await RunSubElement<CalendarRemoveParticipantsDialogElement, List<IGuildUser>>().ConfigureAwait(false);
-
-                                                   if (members != null)
-                                                   {
-                                                       foreach (var member in members)
-                                                       {
-                                                           var entry = _data.Participants.FirstOrDefault(obj => obj.Member.Id == member.Id);
-
-                                                           if (entry != null)
-                                                           {
-                                                               entry.IsLeader = true;
-                                                           }
-                                                           else
-                                                           {
-                                                               _data.Participants.Add(new CalendarAppointmentParticipantData
-                                                                                      {
-                                                                                          Member = member,
-                                                                                          IsLeader = true
-                                                                                      });
-                                                           }
-                                                       }
-                                                   }
+                                                   SetLeaders(await RunSubElement<CalendarRemoveParticipantsDialogElement, List<IGuildUser>>().ConfigureAwait(false));
 
                                                    return true;
                                                }
@@ -290,35 +352,7 @@ public class CalendarParticipantsEditDialogElement : DialogEmbedSelectMenuElemen
                                     CommandText = LocalizationGroup.GetText("CommitCommand", "Commit"),
                                     Response = async () =>
                                                {
-                                                   using (var dbFactory = RepositoryFactory.CreateInstance())
-                                                   {
-                                                       dbFactory.GetRepository<CalendarAppointmentParticipantRepository>()
-                                                                .RemoveRange(obj => obj.AppointmentId == _data.AppointmentId);
-
-                                                       foreach (var entry in _data.Participants)
-                                                       {
-                                                           await _userManagementService.CheckDiscordAccountAsync(entry.Member)
-                                                                                       .ConfigureAwait(false);
-
-                                                           var user = await _userManagementService.GetUserByDiscordAccountId(entry.Member)
-                                                                                                  .ConfigureAwait(false);
-
-                                                           if (dbFactory.GetRepository<CalendarAppointmentParticipantRepository>()
-                                                                        .Add(new CalendarAppointmentParticipantEntity
-                                                                             {
-                                                                                 AppointmentId = _data.AppointmentId,
-                                                                                 UserId = user.Id,
-                                                                                 IsLeader = entry.IsLeader
-                                                                             }) == false)
-                                                           {
-                                                               throw dbFactory.LastError;
-                                                           }
-                                                       }
-                                                   }
-
-                                                   await CommandContext.Channel
-                                                                       .SendMessageAsync(LocalizationGroup.GetText("CommitSuccess", "The participants list has been refreshed."))
-                                                                       .ConfigureAwait(false);
+                                                   await CommitParticipants().ConfigureAwait(false);
 
                                                    return false;
                                                }
