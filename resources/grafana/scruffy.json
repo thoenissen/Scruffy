@@ -1291,7 +1291,7 @@
           "queryType": "traceql",
           "tableType": "traces",
           "limit": 50,
-          "query": "{resource.service.name=~\"${service:pipe}\" && resource.deployment.environment.name=~\"${environment:pipe}\"}"
+          "query": "{resource.service.name=~\"${service:pipe}\" && (resource.deployment.environment.name=~\"${environment:pipe}\" || \"${environment:pipe}\"=\".*\")}"
         }
       ],
       "fieldConfig": {
@@ -1328,7 +1328,7 @@
           "queryType": "traceql",
           "tableType": "traces",
           "limit": 50,
-          "query": "{resource.service.name=~\"${service:pipe}\" && resource.deployment.environment.name=~\"${environment:pipe}\" && traceDuration > $slow}"
+          "query": "{resource.service.name=~\"${service:pipe}\" && (resource.deployment.environment.name=~\"${environment:pipe}\" || \"${environment:pipe}\"=\".*\") && traceDuration > $slow}"
         }
       ],
       "fieldConfig": {
@@ -1365,7 +1365,7 @@
           "queryType": "traceql",
           "tableType": "traces",
           "limit": 50,
-          "query": "{resource.service.name=~\"${service:pipe}\" && resource.deployment.environment.name=~\"${environment:pipe}\" && status = error}"
+          "query": "{resource.service.name=~\"${service:pipe}\" && (resource.deployment.environment.name=~\"${environment:pipe}\" || \"${environment:pipe}\"=\".*\") && status = error}"
         }
       ],
       "fieldConfig": {
