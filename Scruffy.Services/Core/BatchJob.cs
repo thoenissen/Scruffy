@@ -1,6 +1,4 @@
-﻿using FluentScheduler;
-
-using Microsoft.Extensions.DependencyInjection;
+﻿using Microsoft.Extensions.DependencyInjection;
 
 using Scruffy.Data.Enumerations.General;
 using Scruffy.Services.Core.JobScheduler;
@@ -58,10 +56,6 @@ public abstract class BatchJob : LocatedAsyncJob
                     {
                         await asyncJob.ExecuteAsync()
                                       .ConfigureAwait(false);
-                    }
-                    else if (job is IJob syncJob)
-                    {
-                        syncJob.Execute();
                     }
                     else
                     {

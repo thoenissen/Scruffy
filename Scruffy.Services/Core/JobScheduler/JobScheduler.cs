@@ -1,4 +1,4 @@
-﻿using FluentScheduler;
+﻿using System.Threading;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,6 +7,7 @@ using Scruffy.Data.Entity;
 using Scruffy.Data.Entity.Repositories.Calendar;
 using Scruffy.Data.Entity.Repositories.Raid;
 using Scruffy.Data.Entity.Repositories.Reminder;
+using Scruffy.Data.Enumerations.General;
 using Scruffy.Services.Calendar.Jobs;
 using Scruffy.Services.Debug.Jobs;
 using Scruffy.Services.Guild.Jobs;
@@ -19,10 +20,35 @@ namespace Scruffy.Services.Core.JobScheduler;
 /// Scheduling jobs
 /// </summary>
 public sealed class JobScheduler : SingletonLocatedServiceBase,
-                                   IAsyncDisposable,
-                                   IJobFactory
+                                   IAsyncDisposable
 {
     #region Fields
+
+    /// <summary>
+    /// Maximum duration of a single timer
+    /// </summary>
+    /// <remarks>Timers are limited to about 49 days. The much shorter limit additionally picks up adjustments of the system clock.</remarks>
+    private static readonly TimeSpan _maximumDelay = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// Time provider
+    /// </summary>
+    private readonly TimeProvider _timeProvider;
+
+    /// <summary>
+    /// Synchronizes adding jobs with the shutdown
+    /// </summary>
+    private readonly Lock _lock = new();
+
+    /// <summary>
+    /// Loops of all jobs which are waiting or running
+    /// </summary>
+    private readonly HashSet<Task> _loops = [];
+
+    /// <summary>
+    /// Signals the shutdown
+    /// </summary>
+    private readonly CancellationTokenSource _shutdown = new();
 
     /// <summary>
     /// Scope factory
@@ -30,6 +56,27 @@ public sealed class JobScheduler : SingletonLocatedServiceBase,
     private IServiceScopeFactory _scopeFactory;
 
     #endregion // Fields
+
+    #region Constructor
+
+    /// <summary>
+    /// Constructor
+    /// </summary>
+    public JobScheduler()
+        : this(TimeProvider.System)
+    {
+    }
+
+    /// <summary>
+    /// Constructor
+    /// </summary>
+    /// <param name="timeProvider">Time provider</param>
+    public JobScheduler(TimeProvider timeProvider)
+    {
+        _timeProvider = timeProvider;
+    }
+
+    #endregion // Constructor
 
     #region Methods
 
@@ -39,21 +86,22 @@ public sealed class JobScheduler : SingletonLocatedServiceBase,
     /// <returns>A task that represents the asynchronous dispose operation</returns>
     public async Task StartAsync()
     {
-        await Task.Run(JobManager.Start).ConfigureAwait(false);
+        // Do not block the caller while the schedule is read from the database
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
 #if RELEASE
 
         // Daily
-        JobManager.AddJob<CalendarRefreshJob>(obj => obj.ToRunEvery(1).Days().At(0, 0));
-        JobManager.AddJob<LogOverviewJob>(obj => obj.ToRunEvery(1).Days().At(1, 0));
-        JobManager.AddJob<GuildRankingBatchJob>(obj => obj.ToRunEvery(1).Days().At(0, 10));
+        AddDailyJob<CalendarRefreshJob>(new TimeSpan(0, 0, 0));
+        AddDailyJob<LogOverviewJob>(new TimeSpan(1, 0, 0));
+        AddDailyJob<GuildRankingBatchJob>(new TimeSpan(0, 10, 0));
 
         if (string.IsNullOrWhiteSpace(ConfigurationService.GetEntry("SCRUFFY_DB_BACKUP_DIRECTORY")) == false)
         {
-            JobManager.AddJob<BackupJob>(obj => obj.ToRunEvery(1).Days().At(2, 0));
+            AddDailyJob<BackupJob>(new TimeSpan(2, 0, 0));
         }
 
         // Guild
-        JobManager.AddJob<GuildLogImportJob>(obj => obj.NonReentrant().ToRunEvery(20).Seconds());
+        AddIntervalJob<GuildLogImportJob>(TimeSpan.FromSeconds(20));
 
         using (var dbFactory = RepositoryFactory.CreateInstance())
         {
@@ -71,7 +119,7 @@ public sealed class JobScheduler : SingletonLocatedServiceBase,
 
             foreach (var oneTimeReminder in oneTimeReminders)
             {
-                JobManager.AddJob(new OneTimeReminderJob(oneTimeReminder.Id), obj => obj.ToRunOnceAt(oneTimeReminder.TimeStamp));
+                AddOneTimeReminder(oneTimeReminder.TimeStamp, oneTimeReminder.Id);
             }
 
             // weekly reminders
@@ -114,10 +162,10 @@ public sealed class JobScheduler : SingletonLocatedServiceBase,
                     && entry.TimeStamp > DateTime.Now
                     && entry.ReminderTime != null)
                 {
-                    JobManager.AddJob(new CalendarReminderPostJob(entry.Id), obj => obj.ToRunOnceAt(DateTime.Today.Add(entry.ReminderTime.Value)));
+                    AddJob(new CalendarReminderPostJob(entry.Id), DateTime.Today.Add(entry.ReminderTime.Value));
                 }
 
-                JobManager.AddJob(new CalendarReminderDeletionJob(entry.Id), obj => obj.ToRunOnceAt(entry.TimeStamp));
+                AddJob(new CalendarReminderDeletionJob(entry.Id), entry.TimeStamp);
             }
 
             // raid
@@ -131,8 +179,8 @@ public sealed class JobScheduler : SingletonLocatedServiceBase,
                                                                     obj.Deadline
                                                                 }))
             {
-                JobManager.AddJob(new RaidMessageRefreshJob(appointment.ConfigurationId), obj => obj.ToRunOnceAt(appointment.Deadline));
-                JobManager.AddJob(new RaidMessageRefreshJob(appointment.ConfigurationId), obj => obj.ToRunOnceAt(appointment.TimeStamp));
+                AddJob(new RaidMessageRefreshJob(appointment.ConfigurationId), appointment.Deadline);
+                AddJob(new RaidMessageRefreshJob(appointment.ConfigurationId), appointment.TimeStamp);
             }
         }
 #endif
@@ -145,7 +193,7 @@ public sealed class JobScheduler : SingletonLocatedServiceBase,
     /// <param name="id">Database id of the entity</param>
     public void AddOneTimeReminder(DateTime timeStamp, long id)
     {
-        JobManager.AddJob(new OneTimeReminderJob(id), obj => obj.ToRunOnceAt(timeStamp));
+        AddJob(new OneTimeReminderJob(id), timeStamp);
     }
 
     /// <summary>
@@ -157,51 +205,201 @@ public sealed class JobScheduler : SingletonLocatedServiceBase,
     /// <param name="deletionTime">Deletion time</param>
     public void AddWeeklyReminder(long id, DayOfWeek dayOfWeek, TimeSpan postTime, TimeSpan deletionTime)
     {
-        var postTimeStamp = DateTime.Today.Add(postTime);
-
-        while (postTimeStamp < DateTime.Now
-               || postTimeStamp.DayOfWeek != dayOfWeek)
-        {
-            postTimeStamp = postTimeStamp.AddDays(1);
-        }
-
-        JobManager.AddJob(new WeeklyReminderPostJob(id),
-                          obj => obj.ToRunOnceAt(postTimeStamp).AndEvery(7).Days().At(postTime.Hours, postTime.Minutes));
-
-        var deletionTimeStamp = DateTime.Today.Add(deletionTime);
-
-        while (deletionTimeStamp < DateTime.Now
-               || deletionTimeStamp.DayOfWeek != dayOfWeek)
-        {
-            deletionTimeStamp = deletionTimeStamp.AddDays(1);
-        }
-
-        JobManager.AddJob(new WeeklyReminderDeletionJob(id),
-                          obj => obj.ToRunOnceAt(deletionTimeStamp).AndEvery(7).Days().At(postTime.Hours, postTime.Minutes));
+        AddWeeklyJob(new WeeklyReminderPostJob(id), dayOfWeek, postTime);
+        AddWeeklyJob(new WeeklyReminderDeletionJob(id), dayOfWeek, deletionTime);
     }
 
     /// <summary>
-    /// Add a job
+    /// Add a job which runs once
     /// </summary>
     /// <param name="job">Job</param>
-    /// <param name="timeStamp">Time stamp to run the job</param>
-    /// <returns>Name of the added job</returns>
-    public string AddJob(IJob job, DateTime timeStamp)
+    /// <param name="timeStamp">Local time to run the job. The job runs immediately if it is in the past.</param>
+    public void AddJob(IAsyncJob job, DateTime timeStamp)
     {
-        var jobName = Guid.NewGuid().ToString();
-
-        JobManager.AddJob(job, obj => obj.WithName(jobName).ToRunOnceAt(timeStamp));
-
-        return jobName;
+        StartLoop(job.GetType().Name,
+                  job.ExecuteAsync,
+                  JobSchedule.GetSingleRun(timeStamp, _timeProvider.LocalTimeZone),
+                  null);
     }
 
     /// <summary>
-    /// Removes the job by the given name
+    /// Add a job which runs every week
+    /// </summary>
+    /// <param name="job">Job</param>
+    /// <param name="dayOfWeek">Local day of the week</param>
+    /// <param name="timeOfDay">Local time of day</param>
+    public void AddWeeklyJob(IAsyncJob job, DayOfWeek dayOfWeek, TimeSpan timeOfDay)
+    {
+        StartLoop(job.GetType().Name,
+                  job.ExecuteAsync,
+                  GetNextRun(_timeProvider.GetUtcNow()),
+                  (previousRun, now) => GetNextRun(previousRun > now ? previousRun : now));
+
+        DateTimeOffset GetNextRun(DateTimeOffset after)
+        {
+            return JobSchedule.GetNextWeeklyRun(after, dayOfWeek, timeOfDay, _timeProvider.LocalTimeZone);
+        }
+    }
+
+    /// <summary>
+    /// Add a job which runs every day
+    /// </summary>
+    /// <typeparam name="T">Type of the job, resolved from a new scope for each run</typeparam>
+    /// <param name="timeOfDay">Local time of day</param>
+    public void AddDailyJob<T>(TimeSpan timeOfDay)
+        where T : IAsyncJob
+    {
+        StartLoop(typeof(T).Name,
+                  ExecuteInScopeAsync<T>,
+                  GetNextRun(_timeProvider.GetUtcNow()),
+                  (previousRun, now) => GetNextRun(previousRun > now ? previousRun : now));
+
+        DateTimeOffset GetNextRun(DateTimeOffset after)
+        {
+            return JobSchedule.GetNextDailyRun(after, timeOfDay, _timeProvider.LocalTimeZone);
+        }
+    }
+
+    /// <summary>
+    /// Add a job which runs in a fixed interval, for the first time after one interval
+    /// </summary>
+    /// <typeparam name="T">Type of the job, resolved from a new scope for each run</typeparam>
+    /// <param name="interval">Interval. Runs which become due while the job is still running are skipped.</param>
+    public void AddIntervalJob<T>(TimeSpan interval)
+        where T : IAsyncJob
+    {
+        StartLoop(typeof(T).Name,
+                  ExecuteInScopeAsync<T>,
+                  _timeProvider.GetUtcNow() + interval,
+                  (previousRun, now) => JobSchedule.GetNextIntervalRun(previousRun, now, interval));
+    }
+
+    /// <summary>
+    /// Starts the loop of a job, unless the scheduler is shut down
     /// </summary>
     /// <param name="jobName">Name of the job</param>
-    public void RemoveJob(string jobName)
+    /// <param name="execute">Executes the job</param>
+    /// <param name="firstRun">First run</param>
+    /// <param name="getNextRun">Get the next run from the previous run and the current time; <c>null</c> if the job runs once</param>
+    private void StartLoop(string jobName, Func<Task> execute, DateTimeOffset firstRun, Func<DateTimeOffset, DateTimeOffset, DateTimeOffset> getNextRun)
     {
-        JobManager.RemoveJob(jobName);
+        lock (_lock)
+        {
+            if (_shutdown.IsCancellationRequested)
+            {
+                return;
+            }
+
+            var loop = Task.Run(() => RunLoopAsync(jobName, execute, firstRun, getNextRun));
+
+            _loops.Add(loop);
+
+            loop.ContinueWith(RemoveLoop, TaskScheduler.Default);
+        }
+    }
+
+    /// <summary>
+    /// Removes a completed loop
+    /// </summary>
+    /// <param name="loop">Loop</param>
+    private void RemoveLoop(Task loop)
+    {
+        lock (_lock)
+        {
+            _loops.Remove(loop);
+        }
+    }
+
+    /// <summary>
+    /// Waits for the runs of a job and executes them one after the other
+    /// </summary>
+    /// <param name="jobName">Name of the job</param>
+    /// <param name="execute">Executes the job</param>
+    /// <param name="firstRun">First run</param>
+    /// <param name="getNextRun">Get the next run from the previous run and the current time; <c>null</c> if the job runs once</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task RunLoopAsync(string jobName, Func<Task> execute, DateTimeOffset firstRun, Func<DateTimeOffset, DateTimeOffset, DateTimeOffset> getNextRun)
+    {
+        DateTimeOffset? nextRun = firstRun;
+
+        while (nextRun != null
+               && await WaitUntilAsync(nextRun.Value).ConfigureAwait(false))
+        {
+            try
+            {
+                await execute().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                LogFailure(jobName, ex);
+            }
+
+            nextRun = getNextRun?.Invoke(nextRun.Value, _timeProvider.GetUtcNow());
+        }
+    }
+
+    /// <summary>
+    /// Waits until the given point in time
+    /// </summary>
+    /// <param name="dueTime">Point in time</param>
+    /// <returns><c>false</c> if the scheduler is shut down</returns>
+    private async Task<bool> WaitUntilAsync(DateTimeOffset dueTime)
+    {
+        while (_shutdown.IsCancellationRequested == false)
+        {
+            // Checked again after each timer, because a timer may fire slightly early
+            var remaining = dueTime - _timeProvider.GetUtcNow();
+
+            if (remaining <= TimeSpan.Zero)
+            {
+                return true;
+            }
+
+            var delay = remaining < _maximumDelay ? remaining : _maximumDelay;
+
+            // Timers ignore fractions of a millisecond
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(delay.TotalMilliseconds)), _timeProvider, _shutdown.Token)
+                      .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Executes a job in its own scope, which also disposes the job
+    /// </summary>
+    /// <typeparam name="T">Type of the job</typeparam>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    private async Task ExecuteInScopeAsync<T>()
+        where T : IAsyncJob
+    {
+        var scope = _scopeFactory.CreateAsyncScope();
+
+        await using (scope.ConfigureAwait(false))
+        {
+            await scope.ServiceProvider
+                       .GetRequiredService<T>()
+                       .ExecuteAsync()
+                       .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Logs a failed run
+    /// </summary>
+    /// <param name="jobName">Name of the job</param>
+    /// <param name="exception">Exception</param>
+    private void LogFailure(string jobName, Exception exception)
+    {
+        try
+        {
+            LoggingService.AddJobLogEntry(LogEntryLevel.CriticalError, jobName, exception.Message, null, exception);
+        }
+        catch (Exception ex)
+        {
+            // A failure of the logging must not end the loop of the job
+            Console.Error.WriteLine($"{jobName}: {exception}{Environment.NewLine}{ex}");
+        }
     }
 
     #endregion // Methods
@@ -215,39 +413,25 @@ public sealed class JobScheduler : SingletonLocatedServiceBase,
 
         await base.Initialize(serviceProvider)
                   .ConfigureAwait(false);
-
-        JobManager.JobFactory = this;
-        JobManager.Initialize();
     }
 
     #endregion // SingletonLocatedServiceBase
 
-    #region IJobFactory
-
-    /// <inheritdoc/>
-    public IJob GetJobInstance<T>()
-        where T : IJob
-    {
-        var scope = _scopeFactory.CreateScope();
-
-        var job = scope.ServiceProvider.GetRequiredService<T>();
-
-        if (job is IServiceScopeSupport scopeSupport)
-        {
-            scopeSupport.SetScope(scope);
-        }
-
-        return job;
-    }
-
-    #endregion // IJobFactory
-
     #region IAsyncDisposable
 
     /// <inheritdoc/>
-    async ValueTask IAsyncDisposable.DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
-        await Task.Run(JobManager.StopAndBlock).ConfigureAwait(false);
+        Task[] loops;
+
+        lock (_lock)
+        {
+            _shutdown.Cancel();
+
+            loops = [.. _loops];
+        }
+
+        await Task.WhenAll(loops).ConfigureAwait(false);
     }
 
     #endregion // IAsyncDisposable
