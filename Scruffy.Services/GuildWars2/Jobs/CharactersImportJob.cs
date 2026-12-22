@@ -71,7 +71,7 @@ public class CharactersImportJob : LocatedAsyncJob
                         {
                             LoggingService.AddJobLogEntry(LogEntryLevel.Error,
                                                           nameof(CharactersImportJob),
-                                                          $"Unknown error while importing account ({account}) characters",
+                                                          $"Unknown error while importing account ({account.Name}) characters",
                                                           null,
                                                           _dbFactory.LastError);
                         }
@@ -82,7 +82,7 @@ public class CharactersImportJob : LocatedAsyncJob
             {
                 LoggingService.AddJobLogEntry(LogEntryLevel.Error,
                                               nameof(CharactersImportJob),
-                                              $"Missing permissions {account}",
+                                              $"Missing permissions {account.Name}",
                                               null,
                                               ex);
             }
@@ -90,7 +90,7 @@ public class CharactersImportJob : LocatedAsyncJob
             {
                 LoggingService.AddJobLogEntry(LogEntryLevel.Error,
                                               nameof(CharactersImportJob),
-                                              $"Unknown error with account {account}",
+                                              $"Unknown error with account {account.Name}",
                                               null,
                                               ex);
             }

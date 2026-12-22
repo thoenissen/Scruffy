@@ -45,6 +45,7 @@ public static partial class SecretRedactor
                     | (?<=\b(?:interactions|webhooks)/[0-9]+/)[^/\s?"']+
                     | (?<=\b[0-9]{17,20}/)[\w\-]{60,}
                     | (?<=\b(?:userToken|access_token|refresh_token|client_secret|api_?key|token|X-Amz-Credential|X-Amz-Signature)=)[^&\s"']+
+                    | (?<=[?&]code=)[^&\s"']+
                     | (?<=\bBearer\s)[^\s"']+
                     """,
                     RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace)]

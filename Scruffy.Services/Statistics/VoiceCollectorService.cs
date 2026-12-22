@@ -348,7 +348,8 @@ public sealed class VoiceCollectorService : SingletonLocatedServiceBase, IDispos
                                                       nameof(VoiceCollectorService),
                                                       nameof(BeginSegment),
                                                       dbFactory.LastError?.Message,
-                                                      dbFactory.LastError?.ToString());
+                                                      null,
+                                                      dbFactory.LastError);
                 }
             }
         }
@@ -428,7 +429,8 @@ public sealed class VoiceCollectorService : SingletonLocatedServiceBase, IDispos
                                                       nameof(VoiceCollectorService),
                                                       nameof(FinalizeSegment),
                                                       dbFactory.LastError?.Message,
-                                                      dbFactory.LastError?.ToString());
+                                                      null,
+                                                      dbFactory.LastError);
                 }
             }
         }
