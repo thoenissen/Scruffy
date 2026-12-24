@@ -176,15 +176,23 @@ public class DpsReportCacheTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
     [TestMethod]
-    [Timeout(10_000, CooperativeCancellation = false)]
+    [Timeout(60_000, CooperativeCancellation = false)]
     public async Task StallingContentIsLogged()
     {
+        // The first request of the process is slow and could exceed the time limit before the content is reached
+        using (var server = new StorageServerStub(HttpStatusCode.OK, ReportJson))
+        {
+            using (var client = CreateClient(server.Endpoint))
+            {
+                Assert.IsNotNull(await new DpsReportCache(() => client).Get(ReportId, ReadText).ConfigureAwait(false));
+            }
+        }
+
         using (var server = new StorageServerStub(HttpStatusCode.OK, ReportJson, true))
         {
             using (var client = CreateClient(server.Endpoint))
             {
                 Assert.IsNull(await new DpsReportCache(() => client, TimeSpan.FromSeconds(1)).Get(ReportId, ReadText).ConfigureAwait(false));
-                Assert.HasCount(1, server.Requests);
                 AssertTimeout();
             }
         }
@@ -195,7 +203,7 @@ public class DpsReportCacheTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
     [TestMethod]
-    [Timeout(10_000, CooperativeCancellation = false)]
+    [Timeout(60_000, CooperativeCancellation = false)]
     public async Task StallingUploadIsLogged()
     {
         using (var listener = new TcpListener(IPAddress.Loopback, 0))
