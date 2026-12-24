@@ -1,7 +1,5 @@
 ﻿using System;
-using System.IO;
 using System.Net.Http;
-using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Channels;
@@ -11,10 +9,7 @@ using GW2EIJSON;
 
 using Microsoft.Extensions.Logging;
 
-using Minio.AspNetCore;
-using Minio.DataModel.Args;
-using Minio.Exceptions;
-
+using Scruffy.Services.GuildWars2.DpsReports;
 using Scruffy.WebApp.Services.Data;
 
 namespace Scruffy.WebApp.Services;
@@ -32,9 +27,9 @@ public sealed class DpsReportProcessor : IAsyncDisposable
     private readonly IHttpClientFactory _httpClientFactory;
 
     /// <summary>
-    /// Minio client factory to create clients for Minio operations
+    /// Cache of the detailed reports
     /// </summary>
-    private readonly IMinioClientFactory _minioClientFactory;
+    private readonly DpsReportCache _cache;
 
     /// <summary>
     /// Logger for logging
@@ -65,11 +60,11 @@ public sealed class DpsReportProcessor : IAsyncDisposable
     /// </summary>
     /// <param name="httpClientFactory">HTTP client factory to create clients for requests</param>
     /// <param name="logger">Logger for logging</param>
-    /// <param name="minioClientFactory">Minio client factory to create clients for Minio operations</param>
-    public DpsReportProcessor(IHttpClientFactory httpClientFactory, ILogger<DpsReportProcessor> logger, IMinioClientFactory minioClientFactory = null)
+    /// <param name="cache">Cache of the detailed reports</param>
+    public DpsReportProcessor(IHttpClientFactory httpClientFactory, ILogger<DpsReportProcessor> logger, DpsReportCache cache)
     {
         _httpClientFactory = httpClientFactory;
-        _minioClientFactory = minioClientFactory;
+        _cache = cache;
         _logger = logger;
         _channel = Channel.CreateUnbounded<DetailedDpsReportRequest>();
         _tokenSource = new CancellationTokenSource();
@@ -141,57 +136,17 @@ public sealed class DpsReportProcessor : IAsyncDisposable
     /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
     private async Task ProcessRequest(DetailedDpsReportRequest request)
     {
-        if (await TryGetFromCache(request).ConfigureAwait(false) == false)
+        var log = await _cache.Get(request.Id, stream => JsonSerializer.Deserialize(stream, JsonLogSerializerContext.Default.JsonLog))
+                              .ConfigureAwait(false);
+
+        if (log == null)
         {
             await GetFromDpsReport(request).ConfigureAwait(false);
         }
-    }
-
-    /// <summary>
-    /// Tries to get a detailed DPS report from the cache
-    /// </summary>
-    /// <param name="request">Request</param>
-    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
-    private async Task<bool> TryGetFromCache(DetailedDpsReportRequest request)
-    {
-        var success = false;
-
-        if (_minioClientFactory == null)
+        else
         {
-            return false;
+            request.Report.SetResult(log);
         }
-
-        try
-        {
-            using (var minioClient = _minioClientFactory.CreateClient())
-            {
-                using (var memoryStream = new MemoryStream())
-                {
-                    var getObjectArgs = new GetObjectArgs().WithBucket("dps.report")
-                                                           .WithObject($"{request.Id}.json")
-                                                           .WithCallbackStream(objectStream => objectStream.CopyTo(memoryStream));
-
-                    await minioClient.GetObjectAsync(getObjectArgs).ConfigureAwait(false);
-
-                    memoryStream.Position = 0;
-
-                    var log = JsonSerializer.Deserialize(memoryStream, JsonLogSerializerContext.Default.JsonLog);
-
-                    request.Report.SetResult(log);
-
-                    success = true;
-                }
-            }
-        }
-        catch (ObjectNotFoundException)
-        {
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "An error occurred while trying to get the detailed DPS report from cache for ID {Id}.", request.Id);
-        }
-
-        return success;
     }
 
     /// <summary>
@@ -215,52 +170,12 @@ public sealed class DpsReportProcessor : IAsyncDisposable
 
                 request.Report.SetResult(log);
 
-                await UploadToCache(content, request.Id).ConfigureAwait(false);
+                await _cache.Upload(request.Id, content).ConfigureAwait(false);
             }
             else
             {
                 request.Report.SetResult(null);
             }
-        }
-    }
-
-    /// <summary>
-    /// Uploads the detailed DPS report to the cache
-    /// </summary>
-    /// <param name="content">Content</param>
-    /// <param name="id">ID</param>
-    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
-    private async Task UploadToCache(string content, string id)
-    {
-        if (_minioClientFactory == null)
-        {
-            return;
-        }
-
-        try
-        {
-            using (var minioClient = _minioClientFactory.CreateClient())
-            {
-                var data = Encoding.UTF8.GetBytes(content);
-
-                using (var memoryStream = new MemoryStream(data))
-                {
-                    var putObjectArgs = new PutObjectArgs().WithBucket("dps.report")
-                                                           .WithObject($"{id}.json")
-                                                           .WithStreamData(memoryStream)
-                                                           .WithObjectSize(data.Length)
-                                                           .WithContentType("application/json");
-
-                    await minioClient.PutObjectAsync(putObjectArgs).ConfigureAwait(false);
-                }
-            }
-        }
-        catch (ObjectNotFoundException)
-        {
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "An error occurred while trying to upload the detailed DPS report to cache for ID {Id}.", id);
         }
     }
 

@@ -4,13 +4,12 @@ using System.Reflection;
 
 using Microsoft.Extensions.DependencyInjection;
 
-using Minio;
-
 using Scruffy.Data.Entity;
 using Scruffy.Services.Core.JobScheduler;
 using Scruffy.Services.CoreData;
 using Scruffy.Services.Debug;
 using Scruffy.Services.Discord;
+using Scruffy.Services.GuildWars2.DpsReports;
 using Scruffy.Services.WebApi;
 
 namespace Scruffy.Services.Core;
@@ -147,17 +146,7 @@ public sealed class ServiceProviderContainer : IAsyncDisposable
             _serviceCollection.AddHttpClient("DiscordBot", client => client.BaseAddress = new Uri(discordBotBaseUrl));
         }
 
-        if (ConfigurationService.IsMaintenanceMode == false)
-        {
-            _serviceCollection.AddMinio(options =>
-                                        {
-                                            options.WithEndpoint(ConfigurationService.GetEntry("SCRUFFY_MINIO_ENDPOINT"));
-                                            options.WithCredentials(ConfigurationService.GetEntry("SCRUFFY_MINIO_ACCESS_KEY")!,
-                                                                    ConfigurationService.GetEntry("SCRUFFY_MINIO_SECRET_KEY")!)
-                                                   .WithSSL(false)
-                                                   .WithRegion(ConfigurationService.GetEntry("SCRUFFY_MINIO_REGION"));
-                                        });
-        }
+        _serviceCollection.AddDpsReportCache();
 
         onInitialize?.Invoke(_serviceCollection);
 

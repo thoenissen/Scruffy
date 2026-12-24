@@ -23,6 +23,11 @@ internal sealed class LogRecorder : ILogger
     #region Properties
 
     /// <summary>
+    /// Count of recorded entries
+    /// </summary>
+    public int Count => _entries.Count;
+
+    /// <summary>
     /// Exception which is thrown instead of recording an entry
     /// </summary>
     public Exception Failure { get; init; }
