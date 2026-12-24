@@ -22,10 +22,10 @@ public static class DpsReportCacheRegistration
     {
         if (ConfigurationService.IsMaintenanceMode == false)
         {
-            services.AddSingleton(_ => CreateClient(ConfigurationService.GetEntry("SCRUFFY_MINIO_ENDPOINT"),
-                                                    ConfigurationService.GetEntry("SCRUFFY_MINIO_ACCESS_KEY"),
-                                                    ConfigurationService.GetEntry("SCRUFFY_MINIO_SECRET_KEY"),
-                                                    ConfigurationService.GetEntry("SCRUFFY_MINIO_REGION")));
+            services.AddSingleton(_ => CreateClient(ConfigurationService.GetEntry("SCRUFFY_S3_ENDPOINT"),
+                                                    ConfigurationService.GetEntry("SCRUFFY_S3_ACCESS_KEY"),
+                                                    ConfigurationService.GetEntry("SCRUFFY_S3_SECRET_KEY"),
+                                                    ConfigurationService.GetEntry("SCRUFFY_S3_REGION")));
         }
 
         // The client is resolved on access, because creating it fails with incomplete settings
