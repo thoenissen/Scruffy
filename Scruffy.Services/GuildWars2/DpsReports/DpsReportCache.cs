@@ -1,4 +1,5 @@
 using System.IO;
+using System.Threading;
 
 using Amazon.S3;
 using Amazon.S3.Model;
@@ -25,9 +26,19 @@ public class DpsReportCache
     #region Fields
 
     /// <summary>
+    /// Default time limit of an access
+    /// </summary>
+    private static readonly TimeSpan _defaultTimeLimit = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// Returns the shared storage client or <c>null</c> if there is none
     /// </summary>
     private readonly Func<IAmazonS3> _getClient;
+
+    /// <summary>
+    /// Time limit of an access, including the transfer of the content
+    /// </summary>
+    private readonly TimeSpan _timeLimit;
 
     #endregion // Fields
 
@@ -37,9 +48,11 @@ public class DpsReportCache
     /// Constructor
     /// </summary>
     /// <param name="getClient">Returns the shared storage client or <c>null</c> if there is none. It is called on every access, so that invalid settings are handled like any other storage problem.</param>
-    public DpsReportCache(Func<IAmazonS3> getClient)
+    /// <param name="timeLimit">Time limit of an access, 30 seconds by default</param>
+    public DpsReportCache(Func<IAmazonS3> getClient, TimeSpan? timeLimit = null)
     {
         _getClient = getClient;
+        _timeLimit = timeLimit ?? _defaultTimeLimit;
     }
 
     #endregion // Constructor
@@ -56,34 +69,37 @@ public class DpsReportCache
     public async Task<T> Get<T>(string id, Func<Stream, T> deserialize)
         where T : class
     {
-        try
+        using (var timeout = new CancellationTokenSource(_timeLimit))
         {
-            var client = _getClient();
-
-            if (client == null)
+            try
             {
-                return null;
-            }
+                var client = _getClient();
 
-            using (var response = await client.GetObjectAsync(BucketName, GetObjectName(id)).ConfigureAwait(false))
-            {
-                using (var memoryStream = new MemoryStream())
+                if (client == null)
                 {
-                    await response.ResponseStream.CopyToAsync(memoryStream).ConfigureAwait(false);
+                    return null;
+                }
 
-                    memoryStream.Position = 0;
+                using (var response = await client.GetObjectAsync(BucketName, GetObjectName(id), timeout.Token).ConfigureAwait(false))
+                {
+                    using (var memoryStream = new MemoryStream())
+                    {
+                        await response.ResponseStream.CopyToAsync(memoryStream, timeout.Token).ConfigureAwait(false);
 
-                    return deserialize(memoryStream);
+                        memoryStream.Position = 0;
+
+                        return deserialize(memoryStream);
+                    }
                 }
             }
-        }
-        catch (AmazonS3Exception ex) when (ex.ErrorCode == "NoSuchKey")
-        {
-            // The report is not cached yet. A missing bucket is also reported with the status 404, but it is an error.
-        }
-        catch (Exception ex)
-        {
-            LoggingService.AddServiceLogEntry(LogEntryLevel.Error, nameof(DpsReportCache), $"An error occurred while trying to get the detailed DPS report from cache for ID {id}.", null, ex);
+            catch (AmazonS3Exception ex) when (ex.ErrorCode == "NoSuchKey")
+            {
+                // The report is not cached yet. A missing bucket is also reported with the status 404, but it is an error.
+            }
+            catch (Exception ex)
+            {
+                LoggingService.AddServiceLogEntry(LogEntryLevel.Error, nameof(DpsReportCache), $"An error occurred while trying to get the detailed DPS report from cache for ID {id}.", GetTimeoutInformation(timeout), ex);
+            }
         }
 
         return null;
@@ -97,34 +113,37 @@ public class DpsReportCache
     /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
     public async Task Upload(string id, string content)
     {
-        try
+        using (var timeout = new CancellationTokenSource(_timeLimit))
         {
-            var client = _getClient();
-
-            if (client == null)
+            try
             {
-                return;
-            }
+                var client = _getClient();
 
-            using (var memoryStream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
+                if (client == null)
+                {
+                    return;
+                }
+
+                using (var memoryStream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
+                {
+                    var request = new PutObjectRequest
+                                  {
+                                      BucketName = BucketName,
+                                      Key = GetObjectName(id),
+                                      ContentType = "application/json",
+                                      InputStream = memoryStream,
+
+                                      // Not every S3-compatible server supports the AWS specific chunked encoding
+                                      UseChunkEncoding = false
+                                  };
+
+                    await client.PutObjectAsync(request, timeout.Token).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex)
             {
-                var request = new PutObjectRequest
-                              {
-                                  BucketName = BucketName,
-                                  Key = GetObjectName(id),
-                                  ContentType = "application/json",
-                                  InputStream = memoryStream,
-
-                                  // Not every S3-compatible server supports the AWS specific chunked encoding
-                                  UseChunkEncoding = false
-                              };
-
-                await client.PutObjectAsync(request).ConfigureAwait(false);
+                LoggingService.AddServiceLogEntry(LogEntryLevel.Error, nameof(DpsReportCache), $"An error occurred while trying to upload the detailed DPS report to cache for ID {id}.", GetTimeoutInformation(timeout), ex);
             }
-        }
-        catch (Exception ex)
-        {
-            LoggingService.AddServiceLogEntry(LogEntryLevel.Error, nameof(DpsReportCache), $"An error occurred while trying to upload the detailed DPS report to cache for ID {id}.", null, ex);
         }
     }
 
@@ -136,6 +155,18 @@ public class DpsReportCache
     private static string GetObjectName(string id)
     {
         return $"{id}.json";
+    }
+
+    /// <summary>
+    /// Get additional information for the log, because the exception of a timeout only mentions a cancellation
+    /// </summary>
+    /// <param name="timeout">Timeout of the access</param>
+    /// <returns>Additional information or <c>null</c> if the time limit has not been exceeded</returns>
+    private string GetTimeoutInformation(CancellationTokenSource timeout)
+    {
+        return timeout.IsCancellationRequested
+                   ? $"The time limit of {_timeLimit.TotalSeconds} seconds has been exceeded."
+                   : null;
     }
 
     #endregion // Methods

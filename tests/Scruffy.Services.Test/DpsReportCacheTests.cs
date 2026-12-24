@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -171,6 +172,46 @@ public class DpsReportCacheTests
     }
 
     /// <summary>
+    /// The time limit includes the content, so a storage which stalls after the headers is logged and treated as a miss
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    [TestMethod]
+    [Timeout(10_000, CooperativeCancellation = false)]
+    public async Task StallingContentIsLogged()
+    {
+        using (var server = new StorageServerStub(HttpStatusCode.OK, ReportJson, true))
+        {
+            using (var client = CreateClient(server.Endpoint))
+            {
+                Assert.IsNull(await new DpsReportCache(() => client, TimeSpan.FromSeconds(1)).Get(ReportId, ReadText).ConfigureAwait(false));
+                Assert.HasCount(1, server.Requests);
+                AssertTimeout();
+            }
+        }
+    }
+
+    /// <summary>
+    /// An upload to a storage which never answers is logged after the time limit
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
+    [TestMethod]
+    [Timeout(10_000, CooperativeCancellation = false)]
+    public async Task StallingUploadIsLogged()
+    {
+        using (var listener = new TcpListener(IPAddress.Loopback, 0))
+        {
+            listener.Start();
+
+            using (var client = CreateClient(listener.LocalEndpoint.ToString()))
+            {
+                await new DpsReportCache(() => client, TimeSpan.FromSeconds(1)).Upload(ReportId, ReportJson).ConfigureAwait(false);
+
+                AssertTimeout();
+            }
+        }
+    }
+
+    /// <summary>
     /// A cached report which cannot be deserialized is logged and loaded from dps.report
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
@@ -306,6 +347,16 @@ public class DpsReportCacheTests
 
         Assert.AreEqual(LogLevel.Error, entry.Level);
         Assert.IsInstanceOfType<T>(entry.Exception);
+    }
+
+    /// <summary>
+    /// Exactly one error has been logged, which names the time limit
+    /// </summary>
+    private void AssertTimeout()
+    {
+        AssertError<OperationCanceledException>();
+
+        Assert.AreEqual("The time limit of 1 seconds has been exceeded.", _log.Single().Attributes["scruffy.log.additional_information"]);
     }
 
     #endregion // Methods

@@ -59,9 +59,8 @@ public static class DpsReportCacheRegistration
                          RequestChecksumCalculation = RequestChecksumCalculation.WHEN_REQUIRED,
                          ResponseChecksumValidation = ResponseChecksumValidation.WHEN_REQUIRED,
 
-                         // Without the storage, the reports are loaded from dps.report, so do not wait for it. By default, there is no timeout.
+                         // Without the storage, the reports are loaded from dps.report, so do not try it again. The time limit is set by the cache.
                          MaxErrorRetry = 0,
-                         Timeout = TimeSpan.FromSeconds(30),
 
                          // Otherwise, these are read from the environment and the AWS profile of the host
                          DefaultConfigurationMode = DefaultConfigurationMode.Standard,

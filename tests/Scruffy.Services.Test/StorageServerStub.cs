@@ -36,6 +36,11 @@ internal sealed class StorageServerStub : IDisposable
     /// </summary>
     private readonly byte[] _content;
 
+    /// <summary>
+    /// Is the response never completed?
+    /// </summary>
+    private readonly bool _isStalling;
+
     #endregion // Fields
 
     #region Constructor
@@ -45,8 +50,10 @@ internal sealed class StorageServerStub : IDisposable
     /// </summary>
     /// <param name="statusCode">Status code of the response</param>
     /// <param name="content">Content of the response</param>
-    public StorageServerStub(HttpStatusCode statusCode, string content)
+    /// <param name="isStalling">Announce more content than is sent and never complete the response?</param>
+    public StorageServerStub(HttpStatusCode statusCode, string content, bool isStalling = false)
     {
+        _isStalling = isStalling;
         _statusCode = statusCode;
         _content = Encoding.UTF8.GetBytes(content);
 
@@ -116,11 +123,14 @@ internal sealed class StorageServerStub : IDisposable
                 }
 
                 context.Response.StatusCode = (int)_statusCode;
-                context.Response.ContentLength64 = _content.Length;
+                context.Response.ContentLength64 = _isStalling ? _content.Length + 1 : _content.Length;
 
                 await context.Response.OutputStream.WriteAsync(_content).ConfigureAwait(false);
 
-                context.Response.Close();
+                if (_isStalling == false)
+                {
+                    context.Response.Close();
+                }
             }
         }
         catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException)
