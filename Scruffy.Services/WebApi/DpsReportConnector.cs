@@ -1,12 +1,7 @@
-using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Net.Http;
 
 using GW2EIEvtcParser;
-
-using Minio;
-using Minio.DataModel.Args;
-using Minio.Exceptions;
 
 using Newtonsoft.Json;
 
@@ -15,6 +10,7 @@ using Scruffy.Data.Enumerations.General;
 using Scruffy.Data.Json.DpsReport;
 using Scruffy.Services.Core;
 using Scruffy.Services.GuildWars2;
+using Scruffy.Services.GuildWars2.DpsReports;
 
 namespace Scruffy.Services.WebApi;
 
@@ -39,9 +35,9 @@ public class DpsReportConnector
     private readonly IHttpClientFactory _clientFactory;
 
     /// <summary>
-    /// Minio client factory to create clients for Minio operations
+    /// Cache of the detailed reports
     /// </summary>
-    private readonly IMinioClientFactory _minioClientFactory;
+    private readonly DpsReportCache _cache;
 
     #endregion // Fields
 
@@ -51,11 +47,11 @@ public class DpsReportConnector
     /// Constructor
     /// </summary>
     /// <param name="clientFactory">Client factory</param>
-    /// <param name="minioClientFactory">Minio factory</param>
-    public DpsReportConnector(IHttpClientFactory clientFactory, IMinioClientFactory minioClientFactory = null)
+    /// <param name="cache">Cache of the detailed reports</param>
+    public DpsReportConnector(IHttpClientFactory clientFactory, DpsReportCache cache)
     {
         _clientFactory = clientFactory;
-        _minioClientFactory = minioClientFactory;
+        _cache = cache;
     }
 
     #endregion // Constructor
@@ -142,8 +138,16 @@ public class DpsReportConnector
     /// <returns>The log for the given Id</returns>
     public async Task<Log> GetLog(string id)
     {
-        return await TryGetLogFromCache(id).ConfigureAwait(false)
+        return await _cache.Get(id, DeserializeLog).ConfigureAwait(false)
                    ?? await GetLogFromDpsReport(id).ConfigureAwait(false);
+
+        static Log DeserializeLog(Stream stream)
+        {
+            using (var reader = new StreamReader(stream))
+            {
+                return JsonConvert.DeserializeObject<Log>(reader.ReadToEnd(), _settings);
+            }
+        }
     }
 
     /// <summary>
@@ -392,55 +396,6 @@ public class DpsReportConnector
     }
 
     /// <summary>
-    /// Tries to get the log for the cache
-    /// </summary>
-    /// <param name="id">The ID of the upload</param>
-    /// <returns>The log for the given Id</returns>
-    [SuppressMessage("ReSharper", "AccessToDisposedClosure", Justification = "Object is not disposed when being used.")]
-    private async Task<Log> TryGetLogFromCache(string id)
-    {
-        if (_minioClientFactory == null)
-        {
-            return null;
-        }
-
-        Log log = null;
-
-        try
-        {
-            using (var minioClient = _minioClientFactory.CreateClient())
-            {
-                using (var memoryStream = new MemoryStream())
-                {
-                    var getObjectArgs = new GetObjectArgs().WithBucket("dps.report")
-                                                           .WithObject($"{id}.json")
-                                                           .WithCallbackStream(objectStream => objectStream.CopyTo(memoryStream));
-
-                    await minioClient.GetObjectAsync(getObjectArgs).ConfigureAwait(false);
-
-                    memoryStream.Position = 0;
-
-                    using (var reader = new StreamReader(memoryStream))
-                    {
-                        var logContent = await reader.ReadToEndAsync().ConfigureAwait(false);
-
-                        log = JsonConvert.DeserializeObject<Log>(logContent, _settings);
-                    }
-                }
-            }
-        }
-        catch (ObjectNotFoundException)
-        {
-        }
-        catch (Exception ex)
-        {
-            LoggingService.AddServiceLogEntry(LogEntryLevel.Error, nameof(DpsReportConnector), $"An error occurred while trying to get the detailed DPS report from cache for ID {id}.", null, ex);
-        }
-
-        return log;
-    }
-
-    /// <summary>
     /// Request log from dps.report
     /// </summary>
     /// <param name="id">The ID of the upload</param>
@@ -458,7 +413,7 @@ public class DpsReportConnector
                                                    .ReadAsStringAsync()
                                                    .ConfigureAwait(false);
 
-                    await UploadToCache(jsonResult, id).ConfigureAwait(false);
+                    await _cache.Upload(id, jsonResult).ConfigureAwait(false);
 
                     return JsonConvert.DeserializeObject<Log>(jsonResult, _settings);
                 }
@@ -470,43 +425,6 @@ public class DpsReportConnector
         }
 
         return null;
-    }
-
-    /// <summary>
-    /// Uploads the detailed DPS report to the cache
-    /// </summary>
-    /// <param name="content">Content</param>
-    /// <param name="id">ID</param>
-    /// <returns>A <see cref="Task"/> representing the asynchronous operation</returns>
-    private async Task UploadToCache(string content, string id)
-    {
-        if (_minioClientFactory == null)
-        {
-            return;
-        }
-
-        try
-        {
-            using (var minioClient = _minioClientFactory.CreateClient())
-            {
-                var data = Encoding.UTF8.GetBytes(content);
-
-                using (var memoryStream = new MemoryStream(data))
-                {
-                    var putObjectArgs = new PutObjectArgs().WithBucket("dps.report")
-                                                           .WithObject($"{id}.json")
-                                                           .WithStreamData(memoryStream)
-                                                           .WithObjectSize(data.Length)
-                                                           .WithContentType("application/json");
-
-                    await minioClient.PutObjectAsync(putObjectArgs).ConfigureAwait(false);
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            LoggingService.AddServiceLogEntry(LogEntryLevel.Error, nameof(DpsReportConnector), $"An error occurred while trying to upload the detailed DPS report to cache for ID {id}.", null, ex);
-        }
     }
 
     #endregion // Methods

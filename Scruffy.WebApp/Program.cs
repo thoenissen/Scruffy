@@ -15,9 +15,6 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
-using Minio;
-using Minio.AspNetCore;
-
 using Scruffy.Data.Entity;
 using Scruffy.Data.Entity.Tables.CoreData;
 using Scruffy.Data.Entity.Tables.Web;
@@ -73,18 +70,6 @@ public class Program
 
         if (ConfigurationService.IsMaintenanceMode == false)
         {
-            builder.Services.AddMinio(options =>
-                                      {
-                                          options.Endpoint = ConfigurationService.GetEntry("SCRUFFY_MINIO_ENDPOINT")!;
-                                          options.ConfigureClient(client =>
-                                                                  {
-                                                                      client.WithCredentials(ConfigurationService.GetEntry("SCRUFFY_MINIO_ACCESS_KEY")!,
-                                                                                             ConfigurationService.GetEntry("SCRUFFY_MINIO_SECRET_KEY")!)
-                                                                            .WithSSL(false)
-                                                                            .WithRegion(ConfigurationService.GetEntry("SCRUFFY_MINIO_REGION"));
-                                                                  });
-                                      });
-
             var redisConnectionString = ConfigurationService.GetEntry("SCRUFFY_REDIS_CONNECTION_STRING");
 
             if (string.IsNullOrWhiteSpace(redisConnectionString) == false)
@@ -98,6 +83,7 @@ public class Program
         }
 
         builder.Services.AddHybridCache();
+        builder.Services.AddDpsReportCache();
 
         builder.Services.AddTransient<RepositoryFactory>();
         builder.Services.AddTransient<DpsReportVisualizer>();
